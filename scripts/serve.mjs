@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+// serve.mjs - static server for the showcase site.
 // serve.mjs - static server for the clips/ tree.
 //
 //   node scripts/serve.mjs           serve media + engine pages only (for `npm run dev`)
@@ -10,11 +10,11 @@ import { createServer } from 'node:http'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { extname, join, normalize, resolve } from 'node:path'
+import { networkInterfaces } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const SHOWCASE = resolve(HERE, '..')
-const CLIPS = resolve(SHOWCASE, '..')
 const DIST = join(SHOWCASE, 'dist')
 const PORT = Number(process.env.PORT || 5179)
 const BUILT = process.argv.includes('--built')
@@ -39,18 +39,20 @@ const MIME = {
 }
 
 function pick(pathname) {
-  // the built app lives under /showcase/
-  if (BUILT && (pathname === '/showcase' || pathname.startsWith('/showcase/'))) {
-    let rel = pathname.slice('/showcase'.length) || '/'
-    if (rel === '/' || rel === '') rel = '/index.html'
-    const file = join(DIST, normalize(rel).replace(/^(\.\.[/\\])+/, ''))
-    if (existsSync(file) && statSync(file).isFile()) return file
-    const idx = join(DIST, 'index.html')
-    if (existsSync(idx)) return idx
-    return null
+  const rel = pathname === '/' ? '/index.html' : pathname
+  const safe = normalize(rel).replace(/^(\.\.[/\\])+/, '')
+  // the built app wins for the app itself
+  if (BUILT) {
+    const built = join(DIST, safe)
+    if (built.startsWith(DIST) && existsSync(built) && statSync(built).isFile()) return built
+    if (safe === '/index.html') {
+      const idx = join(DIST, 'index.html')
+      if (existsSync(idx)) return idx
+    }
   }
-  const file = join(CLIPS, normalize(pathname).replace(/^(\.\.[/\\])+/, ''))
-  if (!file.startsWith(CLIPS)) return null
+  // everything else (media/, fonts/) comes from the showcase directory
+  const file = join(SHOWCASE, safe)
+  if (!file.startsWith(SHOWCASE)) return null
   if (existsSync(file) && statSync(file).isFile()) return file
   return null
 }
@@ -88,8 +90,22 @@ const server = createServer(async (req, res) => {
   createReadStream(file).pipe(res)
 })
 
+function lanAddresses() {
+  const out = []
+  for (const list of Object.values(networkInterfaces())) {
+    for (const net of list || []) {
+      if (net.family === 'IPv4' && !net.internal) out.push(net.address)
+    }
+  }
+  return out
+}
+
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`clips static server  http://127.0.0.1:${PORT}/`)
-  console.log(`  root  ${CLIPS}`)
-  console.log(BUILT ? `  app   http://127.0.0.1:${PORT}/showcase/` : '  app   (build first, then --built)')
+  const app = BUILT ? '/' : '  (build first, then --built)'
+  console.log(`clips static server`)
+  console.log(`  root  ${SHOWCASE}`)
+  console.log(`  local http://127.0.0.1:${PORT}${app}`)
+  for (const ip of lanAddresses()) {
+    console.log(`  lan   http://${ip}:${PORT}${app}`)
+  }
 })

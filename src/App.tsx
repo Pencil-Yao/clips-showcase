@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import EffectRow from './components/EffectRow'
 import { blocks, clips } from './data/effects'
-import { contactSheet, masterFilm } from './lib/paths'
+import { contactSheet } from './lib/paths'
 
 export default function App() {
   const [query, setQuery] = useState('')
@@ -114,11 +114,11 @@ export default function App() {
             </div>
           </div>
           <div className="hero-links">
-            <a href={masterFilm} download>
-              下载母版 mp4
-            </a>
             <a href={contactSheet} target="_blank" rel="noreferrer">
               总览图 contact sheet
+            </a>
+            <a href="media/" target="_blank" rel="noreferrer">
+              media 目录
             </a>
           </div>
         </header>

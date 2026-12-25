@@ -6,7 +6,11 @@
   "description": "One-row-per-effect showcase of the solgrid.ai kinetic-film clips, grouped by scene block.",
   "scripts": {
     "data": "python3 scripts/build_data.py",
+    "media": "python3 scripts/build_media.py",
     "static": "node scripts/serve.mjs",
+    "serve": "node scripts/serve.mjs --built",
+    "serve:daemon": "bash scripts/serve-daemon.sh start",
+    "serve:stop": "bash scripts/serve-daemon.sh stop",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "node scripts/serve.mjs --built",

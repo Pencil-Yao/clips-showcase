@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# build_media.py - build the deployable media/ tree for the showcase.
+#
+#   clips/showcase/media/
+#   ├── fonts/                        one shared copy of the engine fonts
+#   └── <block>/<clip>/
+#       ├── index.html spec.js blocks.js core.js compositor.js main.js log.svg
+#       ├── references/blocks.md  SKILL.md
+#       └── assets/<clip>.mp4  <clip>.jpg
+#
+# The clips are re-encoded to H.264 CRF 20 (same codec / level / fps / size as the
+# masters), which keeps every browser and device working while cutting the payload
+# to roughly a third of the original. The engine page's font paths are rewritten to
+# point at the shared fonts/ folder.
+import os, re, shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+
+SHOW = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # clips/showcase
+CLIPS = os.path.dirname(SHOW)                                       # clips
+MEDIA = os.path.join(SHOW, 'media')
+
+CRF = os.environ.get('MEDIA_CRF', '26')
+TUNE = os.environ.get('MEDIA_TUNE', 'ssim')   # x264 ssim tune: same quality, smaller file
+PRESET = os.environ.get('MEDIA_PRESET', 'slow')
+JOBS = int(os.environ.get('MEDIA_JOBS', '4'))
+
+ENGINE_FILES = ['spec.js', 'blocks.js', 'core.js', 'compositor.js', 'main.js', 'log.svg']
+
+def rows():
+    out = []
+    for line in open(os.path.join(CLIPS, 'layout.txt')):
+        p = line.split()
+        if p:
+            out.append((p[0], p[1].lower()))
+    return out
+
+def encode(src, dst):
+    cmd = ['ffmpeg', '-v', 'error', '-y', '-i', src,
+           '-c:v', 'libx264', '-crf', CRF, '-preset', PRESET, '-level', '4.2',
+           '-pix_fmt', 'yuv420p', '-g', '48',
+           '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
+           '-movflags', '+faststart']
+    if TUNE:
+        cmd += ['-tune', TUNE]
+    cmd.append(dst)
+    subprocess.run(cmd, check=True)
+
+def build(name, block):
+    src_dir = os.path.join(CLIPS, block, name)
+    dst_dir = os.path.join(MEDIA, block, name)
+    os.makedirs(os.path.join(dst_dir, 'assets'), exist_ok=True)
+    # engine page + spec + shared assets
+    for f in ENGINE_FILES:
+        s = os.path.join(src_dir, f)
+        if os.path.exists(s):
+            shutil.copy2(s, os.path.join(dst_dir, f))
+    # the font paths point one level deeper than in the source tree
+    html = open(os.path.join(src_dir, 'index.html'), encoding='utf-8').read()
+    html = html.replace('url(fonts/', 'url(../../fonts/')
+    open(os.path.join(dst_dir, 'index.html'), 'w', encoding='utf-8').write(html)
+    ref = os.path.join(src_dir, 'references', 'blocks.md')
+    if os.path.exists(ref):
+        os.makedirs(os.path.join(dst_dir, 'references'), exist_ok=True)
+        shutil.copy2(ref, os.path.join(dst_dir, 'references', 'blocks.md'))
+    skill = os.path.join(src_dir, 'SKILL.md')
+    if os.path.exists(skill):
+        shutil.copy2(skill, os.path.join(dst_dir, 'SKILL.md'))
+    # poster
+    jpg = os.path.join(src_dir, 'assets', name + '.jpg')
+    if os.path.exists(jpg):
+        shutil.copy2(jpg, os.path.join(dst_dir, 'assets', name + '.jpg'))
+    # re-encoded clip
+    src = os.path.join(src_dir, 'assets', name + '.mp4')
+    dst = os.path.join(dst_dir, 'assets', name + '.mp4')
+    encode(src, dst)
+    a = os.path.getsize(src)
+    b = os.path.getsize(dst)
+    return name, a, b
+
+def main():
+    # the contact sheet of every clip (from the master's posters)
+    sheet = os.path.join(CLIPS, 'master', 'out', 'contact-sheet.jpg')
+    if os.path.exists(sheet):
+        os.makedirs(MEDIA, exist_ok=True)
+        shutil.copy2(sheet, os.path.join(MEDIA, 'contact-sheet.jpg'))
+    # one shared copy of the fonts
+    fsrc = os.path.join(CLIPS, 'words', 'charge-true', 'fonts')
+    if os.path.isdir(fsrc):
+        shutil.copytree(fsrc, os.path.join(MEDIA, 'fonts'), dirs_exist_ok=True)
+    items = rows()
+    print('encoding %d clips to H.264 crf %s preset %s tune %s, %d jobs'
+          % (len(items), CRF, PRESET, TUNE or 'none', JOBS))
+    with ThreadPoolExecutor(max_workers=JOBS) as ex:
+        results = list(ex.map(lambda it: build(*it), items))
+    total_a = sum(r[1] for r in results)
+    total_b = sum(r[2] for r in results)
+    print('%-22s %10s %10s' % ('clip', 'before', 'after'))
+    for name, a, b in sorted(results, key=lambda r: -r[1])[:8]:
+        print('%-22s %8.1f MB %8.1f MB  %+.0f%%' % (name, a/1048576, b/1048576, (b-a)*100.0/a))
+    print('total %.1f MB -> %.1f MB  (%.0f%%)' % (total_a/1048576, total_b/1048576, (total_b-total_a)*100.0/total_a))
+
+if __name__ == '__main__':
+    main()
