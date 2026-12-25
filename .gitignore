@@ -2,3 +2,5 @@ node_modules/
 dist/
 out/
 *.tsbuildinfo
+.serve.log
+.serve.pid
