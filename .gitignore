@@ -4,3 +4,4 @@ out/
 *.tsbuildinfo
 .serve.log
 .serve.pid
+__pycache__/

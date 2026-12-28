@@ -78,6 +78,23 @@ def build(name, block):
     b = os.path.getsize(dst)
     return name, a, b
 
+def prune(items):
+    """Remove media/<block>/<clip> folders that are no longer in layout.txt."""
+    keep = set(items)   # rows() yields (name, block) pairs
+    removed = []
+    if not os.path.isdir(MEDIA):
+        return removed
+    for block in sorted(os.listdir(MEDIA)):
+        bdir = os.path.join(MEDIA, block)
+        if not os.path.isdir(bdir) or block in ('fonts',):
+            continue
+        for clip in sorted(os.listdir(bdir)):
+            if (clip, block) in keep:
+                continue
+            shutil.rmtree(os.path.join(bdir, clip), ignore_errors=True)
+            removed.append('%s/%s' % (block, clip))
+    return removed
+
 def main():
     # the contact sheet of every clip (from the master's posters)
     sheet = os.path.join(CLIPS, 'master', 'out', 'contact-sheet.jpg')
@@ -89,6 +106,9 @@ def main():
     if os.path.isdir(fsrc):
         shutil.copytree(fsrc, os.path.join(MEDIA, 'fonts'), dirs_exist_ok=True)
     items = rows()
+    removed = prune(items)
+    if removed:
+        print('pruned %d stale clip folder(s): %s' % (len(removed), ', '.join(removed)))
     print('encoding %d clips to H.264 crf %s preset %s tune %s, %d jobs'
           % (len(items), CRF, PRESET, TUNE or 'none', JOBS))
     with ThreadPoolExecutor(max_workers=JOBS) as ex:

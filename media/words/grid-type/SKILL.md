@@ -25,7 +25,7 @@ solgrid.ai 动效短片《栅格排版》：六个词排成三列两行，逐格
       6,
 {
         shots: [
-          { at: 0.3, style: "gridType", cells: ["MAKE", "ANY", "DESIGN", "POSSIBLE.", "ONE", "CARD"], cols: 3, cellW: 460, cellH: 190, size: 64, step: 0.26, fx: "none", echo: false },
+          { at: 0.3, style: "gridType", cells: ["BRING", "EVERY", "CREATIVE", "VISION", "TO", "LIFE"], cols: 3, cellW: 460, cellH: 190, size: 64, step: 0.26, fx: "none", echo: false },
         ],
       },
     ],
@@ -35,7 +35,7 @@ solgrid.ai 动效短片《栅格排版》：六个词排成三列两行，逐格
 
 | 参数 | 当前值 |
 |---|---|
-| `shots` | `[ { at: 0.3, style: "gridType", cells: ["MAKE"…` | |
+| `shots` | `[ { at: 0.3, style: "gridType", cells: ["BRING…` | |
 
 > 参数含义见 `references/blocks.md` 的对应块小节。
 
@@ -54,4 +54,4 @@ FILM_ANGLE=vulkan python3 scripts/render.py . --res 1080 --workers 3 --out out/g
 
 ---
 
-*母版：`clips/master/` - 全部 60 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*
+*母版：`clips/master/` - 全部 67 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*

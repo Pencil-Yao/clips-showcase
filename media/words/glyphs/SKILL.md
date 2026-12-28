@@ -1,11 +1,11 @@
 ---
 name: glyphs
-description: solgrid.ai 动效短片《代码字符迸出》：glyphs 字符迸发特效，1080p24 无音轨。用于展示或复用 solgrid.ai 的动效片段。
+description: solgrid.ai 动效短片《电焊迸出》：glyphs 字符迸发特效，1080p24 无音轨。用于展示或复用 solgrid.ai 的动效片段。
 ---
 
-# glyphs - 代码字符迸出
+# glyphs - 电焊迸出
 
-solgrid.ai 动效短片《代码字符迸出》：glyphs 字符迸发特效，1080p24 无音轨。用于展示或复用 solgrid.ai 的动效片段。
+solgrid.ai 动效短片《电焊迸出》：glyphs 字符迸发特效，1080p24 无音轨。用于展示或复用 solgrid.ai 的动效片段。
 
 ## 成片
 
@@ -14,7 +14,7 @@ solgrid.ai 动效短片《代码字符迸出》：glyphs 字符迸发特效，10
 
 ## 这段是什么
 
-`glyphs: true` 在字周围迸出一串代码字符。
+`glyphs: true` 在字周围迸出一串代码字符，像电焊的火星四溅。
 
 ## 实现（这一段就是 `spec.js`）
 
@@ -54,4 +54,4 @@ FILM_ANGLE=vulkan python3 scripts/render.py . --res 1080 --workers 3 --out out/g
 
 ---
 
-*母版：`clips/master/` - 全部 60 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*
+*母版：`clips/master/` - 全部 67 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*

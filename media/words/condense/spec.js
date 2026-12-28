@@ -29,7 +29,7 @@ export default {
       3.5,
 {
         shots: [
-          { at: 0.3, style: "condense", text: "IMPACT", size: 340, wdth: 100, color: "accent", crush: 0.03, squeeze: 0.85, hold: 0.14, fx: "punch", echo: false },
+          { at: 0.3, style: "condense", text: "IMPACT", size: 340, wdth: 100, color: "accent", crush: 0.03, squeeze: 0.85, hold: 0.14, fx: "none", echo: false },
         ],
       },
     ],

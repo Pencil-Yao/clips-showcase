@@ -1,4 +1,4 @@
-// glyphs - 代码字符迸出
+// glyphs - 电焊迸出
 //
 // Single-scene spec: lifted from scene 18 of clips/master/spec.js, with the beats
 // rebased to zero. The relative timing inside the scene is unchanged, so this scene can be

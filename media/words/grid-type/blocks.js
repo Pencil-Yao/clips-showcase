@@ -223,8 +223,11 @@ function hitFx(f, t0, o = {}) {
     g = o.ground,
     light = isLight(g);
   if (!hit) return;
-  f.shake(t0, 9 + 5 * hit);
-  f.bump(t0, 0.025 + 0.02 * hit);
+  // a big flash and a shake that lasts long enough to read on screen
+  // the shake is the camera itself: amplitude in px, k the decay (lower = longer)
+  f.shake(t0, hit > 1 ? 34 : 30, hit > 1 ? 5 : 5.5);
+  f.shake(t0 + 0.09, hit > 1 ? 16 : 13, 9);
+  f.bump(t0, 0.03 + 0.025 * hit);
   f.fast(t0 - 0.03, t0 + 0.28, hit > 1 ? 12 : 8);
   if (hit > 1) {
     const rc = light ? C.ink : o.rayColor ? cc(o.rayColor) : C.paper;
@@ -269,14 +272,22 @@ function hitFx(f, t0, o = {}) {
       color: C.accent,
       peak: light ? 0.12 : 0.24,
     });
-  } else
+  } else {
     f.flash({
       t0,
-      dur: 0.12,
-      rise: 0.01,
+      dur: 0.22,
+      rise: 0.012,
       color: "#FFFFFF",
-      peak: light ? 0.2 : 0.3,
+      peak: light ? 0.36 : 0.58,
     });
+    f.flash({
+      t0: t0 + 0.07,
+      dur: 0.12,
+      rise: 0.006,
+      color: "#FFFFFF",
+      peak: light ? 0.18 : 0.3,
+    });
+  }
 }
 
 // ---------- base ----------
@@ -1255,8 +1266,13 @@ const SHOTS = {
     const t1 = s.t + sq,
       t2 = t1 + hold,
       t3 = t2 + 0.45;
-    b.f.shake(s.t + 0.22, 4);
-    b.f.shake(s.t + 0.55, 8);
+    b.f.shake(s.t + 0.22, 5, 10);
+    b.f.shake(s.t + 0.55, 10, 8);
+    // the burst is the word alone: a flash and a shake, no rays in the background
+    b.f.flash({ t0: t2, dur: 0.2, rise: 0.012, color: "#FFFFFF", peak: 0.26 });
+    b.f.shake(t2, 16, 7);
+    b.f.bump(t2, 0.04);
+    b.f.cue(t2, "impact", 0.85);
     return {
       g,
       hitT: t2,
@@ -1497,7 +1513,7 @@ const SHOTS = {
     const gs = [];
     for (let i = layers - 1; i >= 0; i--) {
       const k = layers > 1 ? i / (layers - 1) : 0;
-      const e = type(g, s.text, { size: size * (1 - k * 0.5), wdth: wd, color: col, cls: "abs" });
+      const e = type(g, s.text, { size: size * (1 - k * 0.14), wdth: wd, color: col, cls: "abs" });
       gs.push({ e, k });
     }
     return {
@@ -1508,8 +1524,8 @@ const SHOTS = {
         gs.forEach(({ e, k }) => {
           const t0 = s.t + k * (s.lag ?? 0.05);
           const u = tw(t, t0, t0 + 0.5, E.outExpo);
-          const sc = (1 - k * 0.5) * lerp(0.92, 1, u);
-          const op = k === 0 ? 1 : Math.pow(1 - k, 1.5) * (0.25 + 0.55 * u);
+          const sc = (1 - k * 0.14) * lerp(0.94, 1, u);
+          const op = k === 0 ? 1 : Math.pow(1 - k, 1.9) * (0.2 + 0.5 * u);
           set(e, "transform", at(960, y, "scale(" + sc.toFixed(4) + ")"));
           set(e, "opacity", op.toFixed(3));
         });
@@ -1561,7 +1577,8 @@ const SHOTS = {
     const fit = fitTo(L.e.offsetWidth);
     const edge = el("div", g, "abs");
     edge.style.background = C.accent;
-    edge.style.width = "6px";
+    edge.style.boxShadow = "0 0 26px " + rgba(C.accent, 0.85) + ", 0 0 60px " + rgba(C.accent, 0.45);
+    edge.style.width = "9px";
     edge.style.height = (size * 1.15).toFixed(0) + "px";
     const dur = s.dur ?? 0.6;
     const t1 = s.t + dur;
@@ -1575,7 +1592,7 @@ const SHOTS = {
         const left = 960 - w / 2;
         set(L.e, "clipPath", "inset(0 " + ((1 - u) * 100).toFixed(2) + "% 0 0)");
         set(L.e, "transform", at(960, y, "scale(" + fit.toFixed(4) + ")"));
-        set(edge, "left", (left + (1 - u) * w).toFixed(1) + "px");
+        set(edge, "left", (left + u * w).toFixed(1) + "px");
         set(edge, "top", (y - size * 0.58).toFixed(0) + "px");
         set(edge, "opacity", t >= t1 ? "0" : "1");
       },
@@ -1662,6 +1679,283 @@ const SHOTS = {
           set(it.box, "borderColor", u > 0.5 ? C.accent : C.paper);
           styleType(it.tx, { size, wdth: 106, color: u > 0.5 ? C.accent : C.paper });
         });
+      },
+    };
+  },
+  // ---- letterSwap: one letter at a time is swapped for a look-alike ----
+  letterSwap(b, s) {
+    const size = s.size || 280,
+      wd = s.wdth || 104,
+      y = s.y || 540;
+    const g = el("div", b.root, "abs full");
+    const L = letters(g, s.text, { size, wdth: wd, color: cc(s.color) || C.paper, cls: "abs" });
+    const fit = fitTo(L.e.offsetWidth);
+    const text = [...s.text];
+    const MAP = s.map || {
+      O: "0QD",
+      S: "5$",
+      I: "1L",
+      L: "1I",
+      G: "6C",
+      R: "P",
+      D: "O",
+      B: "8",
+      E: "3",
+      A: "4",
+      T: "7",
+      N: "H",
+    };
+    const every = s.every ?? 0.22;
+    return {
+      g,
+      hitT: s.t + 0.4,
+      counter: () => [960, y],
+      update(t) {
+        const step = Math.floor(Math.max(0, t - s.t) / every);
+        const rr = rng(step * 977 + 13);
+        L.spans.forEach((sp, i) => {
+          const base = text[i];
+          const alts = MAP[base] || "";
+          const ch = alts && rr() < 0.6 ? alts[Math.floor(rr() * alts.length)] : base;
+          if (sp.textContent !== ch) sp.textContent = ch;
+        });
+        set(L.e, "transform", at(960, y, "scale(" + fit.toFixed(4) + ")"));
+      },
+    };
+  },
+
+  // ---- colorCycle: the word cycles through the brand colours, one step per beat ----
+  colorCycle(b, s) {
+    const size = s.size || 280,
+      wd = s.wdth || 104,
+      y = s.y || 540,
+      cols = (s.colors || ["accent", "hot", "paper"]).map(cc);
+    const g = el("div", b.root, "abs full");
+    const L = letters(g, s.text, { size, wdth: wd, color: cols[0], cls: "abs" });
+    const fit = fitTo(L.e.offsetWidth);
+    const every = s.every ?? 0.5;
+    return {
+      g,
+      hitT: s.t + every,
+      counter: () => [960, y],
+      update(t) {
+        const k = Math.floor(Math.max(0, t - s.t) / every);
+        const col = cols[((k % cols.length) + cols.length) % cols.length];
+        styleType(L.e, { size, wdth: wd, color: col });
+        const ph = (((t - s.t) % every) + every) % every / every;
+        const sc = 1 + 0.05 * Math.sin(Math.PI * ph);
+        set(L.e, "transform", at(960, y, "scale(" + (fit * sc).toFixed(4) + ")"));
+      },
+    };
+  },
+
+  // ---- typeScale: three levels of type, one per beat ----
+  typeScale(b, s) {
+    const g = el("div", b.root, "abs full");
+    const lines = s.lines || [];
+    const base = s.y ?? 540;
+    // the block is stacked by real line heights, so a small last line never lands on the one above
+    const gap = s.gap ?? 70;
+    const sizes = lines.map((ln) => (Array.isArray(ln) && ln[1]) || s.size || 180);
+    const offs = [];
+    let acc = 0;
+    sizes.forEach((sz) => {
+      offs.push(acc);
+      acc += sz * 0.82 + gap;
+    });
+    const blockH = acc - gap;
+    const items = lines.map((ln, i) => {
+      const txt = Array.isArray(ln) ? ln[0] : ln;
+      const size = sizes[i];
+      const col = Array.isArray(ln) && ln[2] ? cc(ln[2]) : cc(s.color) || C.paper;
+      const font = (Array.isArray(ln) && ln[3]) || s.font;
+      const y = base - blockH / 2 + offs[i] + size * 0.41;
+      const e = type(g, txt, { size, wdth: s.wdth || 100, color: col, font, weight: font ? 700 : undefined, cls: "abs" });
+      const fit = fitTo(e.offsetWidth, 1680);
+      const t0 = s.t + i * (s.step ?? 0.35);
+      b.f.bump(t0, 0.02);
+      b.f.cue(t0, "tick", 0.22);
+      return { e, fit, t0, y };
+    });
+    return {
+      g,
+      hitT: s.t + (items.length - 1) * (s.step ?? 0.35) + 0.35,
+      counter: () => [960, base],
+      update(t) {
+        items.forEach((it) => {
+          const u = tw(t, it.t0, it.t0 + 0.4, E.outExpo);
+          set(
+            it.e,
+            "transform",
+            at(
+              960,
+              it.y,
+              "scale(" + (it.fit * (0.94 + 0.06 * u)).toFixed(4) + ") translateX(" + ((1 - u) * -240).toFixed(1) + "px)",
+            ),
+          );
+          set(it.e, "opacity", clamp(u * 1.5).toFixed(3));
+        });
+      },
+    };
+  },
+
+  // ---- splitOut: the word breaks in half and slides apart, revealing the next one ----
+  splitOut(b, s) {
+    const size = s.size || 260,
+      wd = s.wdth || 104,
+      y = s.y || 540;
+    const g = el("div", b.root, "abs full");
+    const back = letters(g, s.reveal || "SOLGRID", { size, wdth: wd, color: cc(s.revealColor) || C.paper, cls: "abs" });
+    const A = letters(g, s.text, { size, wdth: wd, color: cc(s.color) || C.accent, cls: "abs" });
+    const B = letters(g, s.text, { size, wdth: wd, color: cc(s.color) || C.accent, cls: "abs" });
+    const fit = fitTo(A.e.offsetWidth);
+    A.e.style.clipPath = "inset(0 50% 0 0)";
+    B.e.style.clipPath = "inset(0 0 0 50%)";
+    const dur = s.dur ?? 0.55;
+    // pre: the word holds before it breaks
+    const t0 = s.t + (s.pre ?? 0);
+    const t1 = t0 + dur,
+      t2 = t1 + (s.hold ?? 0.75);
+    const dx0 = s.split ?? 430;
+    b.f.shake(t1, 14, 7);
+    b.f.cue(t1, "hit", 0.7);
+    return {
+      g,
+      hitT: t1,
+      counter: () => [960, y],
+      update(t) {
+        const u = tw(t, t0, t1, E.outExpo);
+        const v = tw(t, t1, t2, E.inExpo);
+        const dx = dx0 * (u + v);
+        set(A.e, "transform", at(960 - dx, y, "scale(" + fit.toFixed(4) + ")"));
+        set(B.e, "transform", at(960 + dx, y, "scale(" + fit.toFixed(4) + ")"));
+        set(back.e, "transform", at(960, y, "scale(" + fit.toFixed(4) + ")"));
+        set(back.e, "opacity", clamp(u * 1.7).toFixed(3));
+      },
+    };
+  },
+
+  // ---- stackThree: kicker, main word and a mono footnote, one per beat ----
+  stackThree(b, s) {
+    const g = el("div", b.root, "abs full");
+    const [k1, wd1, fn1] = s.words || ["", "", ""];
+    const yMain = s.y ?? 540;
+    const kick = type(g, k1, { size: s.kickerSize || 140, wdth: 118, color: cc(s.kickerColor) || C.paper, cls: "abs" });
+    const main = type(g, wd1, { size: s.size || 330, wdth: 104, color: cc(s.color) || C.accent, cls: "abs" });
+    const note = el("div", g, "abs mono");
+    note.textContent = fn1;
+    note.style.fontSize = (s.noteSize ?? 58) + "px";
+    note.style.color = cc(s.noteColor) || C.paper;
+    const fitK = fitTo(kick.offsetWidth, 1700),
+      fitM = fitTo(main.offsetWidth, 1700);
+    const t0 = s.t,
+      t1 = t0 + (s.step ?? 0.4),
+      t2 = t1 + (s.step ?? 0.4);
+    b.f.shake(t1, 12, 8);
+    b.f.bump(t1, 0.04);
+    b.f.cue(t1, "hit", 0.75);
+    return {
+      g,
+      hitT: t1,
+      counter: () => [960, yMain],
+      update(t) {
+        const uk = tw(t, t0, t0 + 0.35, E.outExpo);
+        const um = tw(t, t1, t1 + 0.22, E.outExpo);
+        const un = tw(t, t2, t2 + 0.3, E.outCubic);
+        set(kick, "transform", at(960, yMain - 230, "scale(" + fitK.toFixed(4) + ")"));
+        set(kick, "opacity", clamp(uk * 1.6).toFixed(3));
+        set(main, "transform", at(960, yMain, "scale(" + (fitM * lerp(1.35, 1, um)).toFixed(4) + ")"));
+        set(main, "opacity", clamp(um * 1.8).toFixed(3));
+        set(note, "transform", at(960, yMain + 220, "translateX(0)"));
+        set(note, "opacity", (un * 0.9).toFixed(3));
+      },
+    };
+  },
+
+  // ---- reverseIn: the entrance, played backwards ----
+  reverseIn(b, s) {
+    const size = s.size || 300,
+      wd = s.wdth || 104,
+      y = s.y || 540,
+      col = cc(s.color) || C.accent;
+    const g = el("div", b.root, "abs full");
+    const L = letters(g, s.text, { size, wdth: wd, color: col, cls: "abs" });
+    const fit = fitTo(L.e.offsetWidth);
+    const dist = s.dist ?? 1000,
+      inDur = s.inDur ?? 0.45,
+      hold = s.hold ?? 0.35;
+    const t1 = s.t + inDur,
+      t2 = t1 + hold,
+      t3 = t2 + inDur;
+    b.f.flash({ t0: t2, dur: 0.12, rise: 0.006, color: "#FFFFFF", peak: 0.3 });
+    b.f.shake(t2, 12, 8);
+    b.f.cue(t2, "whoosh", 0.6);
+    return {
+      g,
+      hitT: s.t + 0.3,
+      counter: () => [960, y],
+      update(t) {
+        let x = 0,
+          op = 1;
+        if (t < t1) {
+          const u = tw(t, s.t, t1, E.outExpo);
+          x = dist * (1 - u);
+          op = u;
+        } else if (t < t2) {
+          x = 0;
+          op = 1;
+        } else {
+          const u = tw(t, t2, t3, E.inExpo);
+          x = dist * u;
+          op = 1 - u * 0.92;
+        }
+        set(L.e, "transform", at(960 + x, y, "scale(" + fit.toFixed(4) + ")"));
+        set(L.e, "opacity", clamp(op).toFixed(3));
+      },
+    };
+  },
+
+  // ---- ticker: a running strip of type under a slot-reel number ----
+  ticker(b, s) {
+    const size = s.size || 120,
+      wd = s.wdth || 108;
+    const g = el("div", b.root, "abs full");
+    const plate = el("div", g, "abs");
+    plate.style.left = "740px";
+    plate.style.top = "130px";
+    plate.style.width = "440px";
+    plate.style.height = "210px";
+    plate.style.border = "3px solid " + C.accent;
+    const rl = reel(plate, s.number || "60", { size: 120, color: C.accent, glow: 22 });
+    rl.style.left = "50%";
+    rl.style.top = "50%";
+    rl.style.transform = "translate(-50%,-50%)";
+    const win = el("div", g, "abs full");
+    win.style.overflow = "hidden";
+    const mask = "linear-gradient(90deg, transparent 0%, #000 10%, #000 90%, transparent 100%)";
+    win.style.webkitMaskImage = mask;
+    win.style.maskImage = mask;
+    const strip = el("div", win, "type");
+    strip.style.position = "absolute";
+    strip.style.left = "0px";
+    strip.style.top = (s.stripY ?? 760) + "px";
+    strip.style.whiteSpace = "nowrap";
+    const unit = (s.text || "RENDERED IN CODE") + "   /   ";
+    const reps = s.reps ?? 6;
+    strip.textContent = unit.repeat(reps);
+    styleType(strip, { size, wdth: wd, color: cc(s.color) || C.paper });
+    const span = Math.max(1, strip.offsetWidth / reps);
+    const speed = s.speed ?? 380,
+      // the spin is timed from the shot, not from absolute film time
+      spinAt = s.t + (s.spinAt ?? 0.25);
+    return {
+      g,
+      hitT: spinAt,
+      counter: () => [960, 235],
+      update(t) {
+        const x = -(((t - s.t) * speed) % span);
+        set(strip, "transform", "translateX(" + x.toFixed(1) + "px)");
+        if (t >= spinAt) spinReel(rl, t, spinAt, s.spinDur ?? 1.1, s.spinStagger ?? 0.1);
       },
     };
   },

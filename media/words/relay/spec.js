@@ -32,7 +32,7 @@ export default {
         shots: [
           { at: 0.3, style: "slam", text: "CUT", size: 420, color: "paper", fx: "hit", echo: false, tumble: false, from: 1 },
           { at: 1.6, style: "slam", text: "CUT", size: 420, color: "accent", fx: "beat", echo: false, tumble: false, from: 1 },
-          { at: 2.9, style: "slam", text: "CUT", size: 420, color: "paper", fx: "punch", echo: false, tumble: false, from: 1 },
+          { at: 2.9, style: "slam", text: "CUT", size: 420, color: "paper", fx: "hit", echo: false, tumble: false, from: 1 },
         ],
       },
     ],

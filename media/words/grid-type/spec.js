@@ -29,7 +29,7 @@ export default {
       6,
 {
         shots: [
-          { at: 0.3, style: "gridType", cells: ["MAKE", "ANY", "DESIGN", "POSSIBLE.", "ONE", "CARD"], cols: 3, cellW: 460, cellH: 190, size: 64, step: 0.26, fx: "none", echo: false },
+          { at: 0.3, style: "gridType", cells: ["BRING", "EVERY", "CREATIVE", "VISION", "TO", "LIFE"], cols: 3, cellW: 460, cellH: 190, size: 64, step: 0.26, fx: "none", echo: false },
         ],
       },
     ],

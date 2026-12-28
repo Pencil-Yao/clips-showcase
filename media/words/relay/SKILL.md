@@ -28,7 +28,7 @@ Words 场景级新选项 `handoff`：后一段进场时，前一段的字逐个�
         shots: [
           { at: 0.3, style: "slam", text: "CUT", size: 420, color: "paper", fx: "hit", echo: false, tumble: false, from: 1 },
           { at: 1.6, style: "slam", text: "CUT", size: 420, color: "accent", fx: "beat", echo: false, tumble: false, from: 1 },
-          { at: 2.9, style: "slam", text: "CUT", size: 420, color: "paper", fx: "punch", echo: false, tumble: false, from: 1 },
+          { at: 2.9, style: "slam", text: "CUT", size: 420, color: "paper", fx: "hit", echo: false, tumble: false, from: 1 },
         ],
       },
     ],
@@ -58,4 +58,4 @@ FILM_ANGLE=vulkan python3 scripts/render.py . --res 1080 --workers 3 --out out/r
 
 ---
 
-*母版：`clips/master/` - 全部 60 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*
+*母版：`clips/master/` - 全部 67 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*
