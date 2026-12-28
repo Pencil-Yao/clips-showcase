@@ -27,6 +27,8 @@ import {
   letters,
   extrude,
   tumble,
+  slices,
+  glitch,
 } from "./core.js";
 
 // ---------- helpers (exported for custom blocks) ----------
@@ -368,6 +370,16 @@ export class Words extends Scene {
       if (fx === "punch") f.cue(ht + 0.02, "sparkle", 0.4);
       return { s, ...sh };
     });
+    // handoff: the outgoing shot hands the word over to the next one, letter by letter
+    this.handoffs = [];
+    if (o.handoff)
+      for (let i = 1; i < this.shots.length; i++)
+        this.handoffs.push({
+          prev: this.shots[i - 1],
+          t0: this.shots[i].s.t,
+          dur: o.handoffDur ?? 0.34,
+          step: o.handoffStep ?? 0.035,
+        });
     if (o.charge) {
       const first = this.shots[0].s.t;
       f.ray({
@@ -527,10 +539,24 @@ export class Words extends Scene {
     return base;
   }
   update(t) {
+    const ho = this.handoffs || [];
     for (const sh of this.shots) {
-      const on = t >= sh.s.t - 0.01 && t < sh.s.te;
+      let on = t >= sh.s.t - 0.01 && t < sh.s.te;
+      // an outgoing shot stays alive through its handoff
+      for (const h of ho)
+        if (h.prev === sh) on = on || (t >= h.t0 - 0.01 && t < h.t0 + h.dur);
       vis(sh.g, on);
       if (on) sh.update(t);
+    }
+    // the outgoing letters lift away one by one
+    for (const h of ho) {
+      if (t < h.t0 - 0.01 || t > h.t0 + h.dur) continue;
+      const spans = h.prev.g.querySelectorAll(".ch");
+      spans.forEach((e, k) => {
+        const u = tw(t, h.t0 + k * h.step, h.t0 + k * h.step + 0.28, E.outCubic);
+        set(e, "transform", "translateY(" + (-110 * u).toFixed(1) + "px)");
+        set(e, "opacity", (1 - clamp(u * 1.25)).toFixed(3));
+      });
     }
     if (this.o.exit?.type === "collapse") {
       const last = this.shots[this.shots.length - 1],
@@ -1130,6 +1156,262 @@ const SHOTS = {
             ),
           );
         });
+      },
+    };
+  },
+  // ---- strokeGrow: the outline is drawn first, then the fill wipes up from the baseline ----
+  strokeGrow(b, s) {
+    const size = s.size || 300,
+      wd = s.wdth || 100,
+      col = cc(s.color) || C.accent,
+      y = s.y || 540;
+    const g = el("div", b.root, "abs full");
+    const e = type(g, s.text, { size, wdth: wd, color: col, cls: "abs" });
+    // the fill is a gradient clipped to the glyphs, so it can be wiped upward
+    e.style.color = "transparent";
+    e.style.webkitTextFillColor = "transparent";
+    e.style.webkitTextStroke = "1px " + col;
+    e.style.backgroundImage =
+      "linear-gradient(to top, " + col + " 0%, " + col + " 50%, transparent 50%, transparent 100%)";
+    e.style.backgroundSize = "100% 200%";
+    e.style.backgroundPosition = "0% 0%";
+    e.style.backgroundClip = "text";
+    e.style.webkitBackgroundClip = "text";
+    const fit = fitTo(e.offsetWidth);
+    const grow = s.grow ?? 0.5,
+      fillDur = s.fillDur ?? 0.55,
+      max = s.strokeMax ?? 11;
+    const tG1 = s.t + grow,
+      tF1 = tG1 + fillDur;
+    return {
+      g,
+      hitT: tF1,
+      counter: () => [960, y],
+      update(t) {
+        const w = t < tG1 ? lerp(1, max, tw(t, s.t, tG1, E.outCubic)) : max;
+        e.style.webkitTextStroke = w.toFixed(2) + "px " + col;
+        const fu = tw(t, tG1, tF1, E.inOutCubic);
+        e.style.backgroundPosition = "0% " + (fu * 100).toFixed(2) + "%";
+        if (t > tF1) {
+          const k = tw(t, tF1, tF1 + 0.2, E.outCubic);
+          e.style.webkitTextStroke = lerp(max, 0, k).toFixed(2) + "px " + col;
+          e.style.textShadow = "0 0 " + (26 * k).toFixed(1) + "px " + rgba(col, 0.5 * k);
+        }
+        set(e, "transform", at(960, y, "scale(" + fit.toFixed(4) + ")"));
+      },
+    };
+  },
+
+  // ---- sliceDrop: the word is cut into horizontal bands that fall back into place ----
+  sliceDrop(b, s) {
+    const size = s.size || 280,
+      wd = s.wdth || 100,
+      bands = s.bands || 7,
+      y = s.y || 540;
+    const g = el("div", b.root, "abs full");
+    const S = slices(g, s.text, { size, wdth: wd, color: cc(s.color) || C.paper }, bands);
+    const fit = fitTo(S.w);
+    const fall = s.fall ?? 0.42,
+      stag = s.stagger ?? 0.04,
+      jit = s.jitter ?? 0.16,
+      amp = s.amp ?? 42;
+    const tLand = s.t + fall + stag * bands,
+      tJ = tLand + 0.1;
+    return {
+      g,
+      hitT: tJ + jit,
+      counter: () => [960, y],
+      update(t) {
+        const rr = rng(Math.floor(t * 30) + 17);
+        S.parts.forEach((p, i) => {
+          const t0 = s.t + i * stag;
+          const u = tw(t, t0, t0 + fall, E.outExpo);
+          const dy = lerp(-150, 0, u);
+          const jx =
+            t >= tJ && t < tJ + jit
+              ? (rr() - 0.5) * 2 * amp * (1 - (t - tJ) / jit)
+              : 0;
+          set(p, "transform", "translate(" + jx.toFixed(1) + "px, " + dy.toFixed(1) + "px)");
+          set(p, "opacity", clamp(u * 2.2).toFixed(3));
+        });
+        const k = tw(t, tJ + jit, tJ + jit + 0.28, E.outCubic);
+        set(S, "transform", at(960, y, "scale(" + (fit * (1 + 0.03 * Math.sin(Math.PI * k))).toFixed(4) + ")"));
+      },
+    };
+  },
+
+  // ---- condense: the word is crushed into a line, then bursts back out ----
+  condense(b, s) {
+    const size = s.size || 340,
+      wd = s.wdth || 100,
+      y = s.y || 540,
+      col = cc(s.color) || C.accent;
+    const g = el("div", b.root, "abs full");
+    const L = letters(g, s.text, { size, wdth: wd, color: col, cls: "abs" });
+    const fit = fitTo(L.e.offsetWidth);
+    const crush = s.crush ?? 0.03,
+      sq = s.squeeze ?? 0.85,
+      hold = s.hold ?? 0.14;
+    const t1 = s.t + sq,
+      t2 = t1 + hold,
+      t3 = t2 + 0.45;
+    b.f.shake(s.t + 0.22, 4);
+    b.f.shake(s.t + 0.55, 8);
+    return {
+      g,
+      hitT: t2,
+      counter: () => [960, y],
+      update(t) {
+        let sx = 1,
+          sy = 1,
+          op = 1;
+        if (t < t1) {
+          const u = tw(t, s.t, t1, E.inOutCubic);
+          sx = lerp(1, crush, u);
+          sy = lerp(1, 1.12, u);
+          op = lerp(1, 0.94, u);
+        } else if (t < t2) {
+          sx = crush;
+          sy = 1.12;
+          op = 0.94;
+        } else {
+          const u = tw(t, t2, t3, E.outElastic);
+          sx = lerp(crush, 1, u);
+          sy = lerp(1.12, 1, u);
+          op = lerp(0.94, 1, u);
+        }
+        set(L.e, "transform", at(960, y, "scale(" + sx.toFixed(4) + ", " + sy.toFixed(4) + ")"));
+        set(L.e, "opacity", op.toFixed(3));
+        set(
+          L.e,
+          "textShadow",
+          t >= t2 ? "0 0 26px " + rgba(col, 0.55) + ", 0 0 68px " + rgba(col, 0.28) : "",
+        );
+      },
+    };
+  },
+
+  // ---- arcType: the letters sit on an arc that sways ----
+  arcType(b, s) {
+    const size = s.size || 170,
+      wd = s.wdth || 110,
+      col = cc(s.color) || C.paper;
+    const g = el("div", b.root, "abs full");
+    const L = letters(g, s.text, { size, wdth: wd, color: col, cls: "abs" });
+    const n = L.spans.length;
+    const R = s.radius ?? 880,
+      spread = ((s.spread ?? 108) * Math.PI) / 180,
+      cx = 960,
+      yTop = s.y ?? 300,
+      stag = s.stagger ?? 0.045;
+    const geo = L.spans.map((sp, i) => {
+      const a = n > 1 ? -spread / 2 + (spread * i) / (n - 1) : 0;
+      return {
+        sp,
+        a,
+        x: cx + R * Math.sin(a),
+        y: yTop + R * (1 - Math.cos(a)),
+      };
+    });
+    const x0 = Math.min(...geo.map((q) => q.x)) - 70,
+      x1 = Math.max(...geo.map((q) => q.x)) + 70;
+    const fit = Math.min(1, 1780 / (x1 - x0));
+    const sway = s.sway ?? 46;
+    const tEnd = s.t + 0.34 + stag * n + 0.45;
+    return {
+      g,
+      hitT: tEnd,
+      counter: () => [960, yTop + R * 0.4],
+      update(t) {
+        const sw = sway * Math.sin((t - s.t) * 1.5);
+        geo.forEach((q, i) => {
+          const t0 = s.t + i * stag;
+          const u = tw(t, t0, t0 + 0.34, E.outExpo);
+          const rot = ((-q.a * 180) / Math.PI) * 0.5;
+          q.sp.style.position = "absolute";
+          q.sp.style.left = (q.x + sw).toFixed(1) + "px";
+          q.sp.style.top = q.y.toFixed(1) + "px";
+          set(
+            q.sp,
+            "transform",
+            "translate(-50%,-50%) rotate(" +
+              rot.toFixed(2) +
+              "deg) translateY(" +
+              (-70 * (1 - u)).toFixed(1) +
+              "px) scale(" +
+              (0.62 + 0.38 * u).toFixed(3) +
+              ")",
+          );
+          set(q.sp, "opacity", clamp(u * 1.7).toFixed(3));
+        });
+        set(L.e, "transform", "scale(" + fit.toFixed(4) + ")");
+      },
+    };
+  },
+
+  // ---- axisType: one word, one axis at a time (wght / wdth / slant / rot / speed) ----
+  axisType(b, s) {
+    const size = s.size || 250,
+      wd = s.wdth || 100,
+      col = cc(s.color) || C.accent,
+      axis = s.axis || "wght",
+      y = s.y || 540;
+    const g = el("div", b.root, "abs full");
+    if (axis === "speed") {
+      const copies = s.copies ?? 3,
+        gap = s.gap ?? 0.11,
+        dist = s.dist ?? 900;
+      const cs = [];
+      for (let i = 0; i < copies; i++) {
+        const c = type(g, s.text, { size, wdth: wd, color: col, cls: "abs" });
+        const fit = fitTo(c.offsetWidth);
+        cs.push({ c, fit, t0: s.t + i * gap });
+      }
+      const fin = s.t + (copies - 1) * gap + 0.45;
+      return {
+        g,
+        hitT: fin,
+        counter: () => [960, y],
+        update(t) {
+          cs.forEach(({ c, fit, t0 }) => {
+            const u = tw(t, t0, t0 + 0.45, E.outExpo);
+            set(c, "transform", at(960 + dist * (1 - u), y, "scale(" + fit.toFixed(4) + ")"));
+            set(c, "opacity", clamp(u * 2).toFixed(3));
+          });
+        },
+      };
+    }
+    const L = letters(g, s.text, { size, wdth: wd, color: col, cls: "abs" });
+    const fit = fitTo(L.e.offsetWidth);
+    const n = L.spans.length;
+    const from = s.from ?? 900,
+      to = s.to ?? 200,
+      dur = s.dur ?? 0.9;
+    return {
+      g,
+      hitT: s.t,
+      counter: () => [960, y],
+      update(t) {
+        const u = tw(t, s.t, s.t + dur, E.inOutCubic);
+        L.spans.forEach((sp, i) => {
+          if (axis === "wght") {
+            // the weight sweeps across the word and settles as a gradient
+            const p = clamp(u * 1.35 - (i / Math.max(1, n - 1)) * 0.55);
+            sp.style.fontVariationSettings =
+              "'wght' " + lerp(from, to, p).toFixed(0) + ", 'wdth' " + wd;
+          } else if (axis === "wdth") {
+            const v = lerp(from, to, u);
+            sp.style.fontVariationSettings = "'wght' 900, 'wdth' " + v.toFixed(1);
+          } else if (axis === "slant") {
+            const v = lerp(from, to, u);
+            set(sp, "transform", "skewX(" + v.toFixed(2) + "deg)");
+          } else if (axis === "rot") {
+            const step = n > 1 ? (to - from) / (n - 1) : 0;
+            const v = (from + step * i) * u;
+            set(sp, "transform", "rotate(" + v.toFixed(2) + "deg)");
+          }
+        });
+        set(L.e, "transform", at(960, y, "scale(" + fit.toFixed(4) + ")"));
       },
     };
   },
