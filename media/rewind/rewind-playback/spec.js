@@ -1,6 +1,6 @@
 // rewind-playback - 倒放自己
 //
-// Single-scene spec: lifted from scene 50 of clips/master/spec.js, with the beats
+// Single-scene spec: lifted from scene 58 of clips/master/spec.js, with the beats
 // rebased to zero. The relative timing inside the scene is unchanged, so this scene can be
 // previewed and rendered on its own and comes out identical to that scene in the master film.
 //

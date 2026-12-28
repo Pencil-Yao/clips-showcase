@@ -2,11 +2,11 @@
 
 ## 项目说明
 
-把 `clips/` 里的 **52 段**动效短片做成一个网页展示工程：**每个特效单行展示**——左边是它的说明与参数表，右边是大窗口成片。
+把 `clips/` 里的 **60 段**动效短片做成一个网页展示工程：**每个特效单行展示**——左边是它的说明与参数表，右边是大窗口成片。
 
 - 技术栈：React + Vite + TypeScript；顶部按场景块导航，工具栏可单独筛选某一块。
 - **站点根 = `clips/showcase/`**，页面一律用相对路径 `media/...`，所以本地静态服务与 GitHub Pages 项目站点共用同一份构建产物。
-- `media/` 是对外提供的东西，约 **34 MB**：52 段成片用 **H.264 CRF 26 preset slow -tune ssim** 重编（规格不变：1920×1080 / 24 fps / H.264 Level 4.2 / yuv420p / bt709 / faststart，无音轨），视频合计 14.3 MB（母版 387 MB，-96%）。
+- `media/` 是对外提供的东西，约 **38 MB**：60 段成片用 **H.264 CRF 26 preset slow -tune ssim** 重编（规格不变：1920×1080 / 24 fps / H.264 Level 4.2 / yuv420p / bt709 / faststart，无音轨），视频合计 15.7 MB（母版 449 MB，-97%）。
 - 每段附上自己的**引擎页**，所以「实时引擎」开关和 `spec.js` / `SKILL.md` 链接在部署后依然可用；字体只存一份（`media/fonts/`）。
 - 「实时引擎」把该段的引擎页嵌进来（同源 iframe），用 `window.__seek(t)` 驱动，看到的是引擎实时渲染的画面而非录好的 mp4。
 
@@ -16,9 +16,9 @@
 clips/showcase/
 ├── index.html  vite.config.ts  package.json  tsconfig*.json
 ├── src/                     应用源码（App / 组件 / 数据 / 样式）
-├── media/                   ★ 可部署的媒体树（约 34 MB）
+├── media/                   ★ 可部署的媒体树（约 38 MB）
 │   ├── fonts/                 引擎字体（一份，段目录共享）
-│   ├── contact-sheet.jpg      52 段总览图
+│   ├── contact-sheet.jpg      60 段总览图
 │   └── <块>/<段名>/
 │       ├── index.html spec.js blocks.js core.js compositor.js main.js log.svg
 │       ├── references/blocks.md  SKILL.md
@@ -48,7 +48,7 @@ npm run dev                       # 终端 2：http://127.0.0.1:5178/
 重新生成内容（改了 `clips/` 之后）：
 
 ```bash
-cd clips && python3 build_all.py              # 重建 52 个段 skill 与母版 spec
+cd clips && python3 build_all.py              # 重建 60 个段 skill 与母版 spec
 cd showcase && python3 scripts/build_media.py # 重建 media/（CRF 26 + tune ssim）
 cd showcase && python3 scripts/build_data.py  # 重建 src/data/effects.ts
 ```
@@ -74,3 +74,5 @@ clips static server
   local http://127.0.0.1:5179/
   lan   http://192.168.12.81:5179/
 ```
+
+同一 Wi-Fi 下的手机、平板、另一台电脑打开那个 `lan` 地址即可看到全部 60 段；视频边下边播（HTTP Range），不用等整段下载完。端口可用 `PORT=8080 npm run serve:daemon` 改。

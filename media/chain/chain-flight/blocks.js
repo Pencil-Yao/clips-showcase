@@ -1415,6 +1415,256 @@ const SHOTS = {
       },
     };
   },
+  // ---- fillSwap: the word flips its own colour mid-shot, with a hard cut on every flip ----
+  fillSwap(b, s) {
+    const size = s.size || 300,
+      wd = s.wdth || 100,
+      y = s.y || 540,
+      c1 = cc(s.color) || C.paper,
+      c2 = cc(s.color2) || C.accent;
+    const g = el("div", b.root, "abs full");
+    const L = letters(g, s.text, { size, wdth: wd, color: c1, cls: "abs" });
+    const fit = fitTo(L.e.offsetWidth);
+    const t1 = s.t + (s.flipAt ?? 0.9),
+      t2 = s.t + (s.flipAt2 ?? 1.7);
+    b.f.flash({ t0: t1, dur: 0.12, rise: 0.005, color: "#FFFFFF", peak: 0.35 });
+    b.f.shake(t1, 12);
+    b.f.bump(t1, 0.04);
+    b.f.cut(t1);
+    b.f.cue(t1, "hit", 0.8);
+    b.f.flash({ t0: t2, dur: 0.1, rise: 0.005, color: "#FFFFFF", peak: 0.25 });
+    b.f.shake(t2, 8);
+    b.f.bump(t2, 0.03);
+    b.f.cue(t2, "hit", 0.6);
+    return {
+      g,
+      hitT: t1,
+      counter: () => [960, y],
+      update(t) {
+        const col = t >= t2 ? c1 : t >= t1 ? c2 : c1;
+        styleType(L.e, { size, wdth: wd, color: col });
+        set(L.e, "transform", at(960, y, "scale(" + fit.toFixed(4) + ")"));
+      },
+    };
+  },
+
+  // ---- staggerWave: the letters land from the middle outwards ----
+  staggerWave(b, s) {
+    const size = s.size || 260,
+      wd = s.wdth || 104,
+      y = s.y || 540;
+    const g = el("div", b.root, "abs full");
+    const L = letters(g, s.text, { size, wdth: wd, color: cc(s.color) || C.paper, cls: "abs" });
+    const fit = fitTo(L.e.offsetWidth);
+    const n = L.spans.length,
+      c = Math.floor((n - 1) / 2),
+      step = s.step ?? 0.06;
+    return {
+      g,
+      hitT: s.t + step * c + 0.3,
+      counter: () => [960, y],
+      update(t) {
+        L.spans.forEach((sp, i) => {
+          const t0 = s.t + Math.abs(i - c) * step;
+          const u = tw(t, t0, t0 + 0.34, E.outBack);
+          const dir = i < c ? -1 : 1;
+          set(
+            sp,
+            "transform",
+            "translateY(" +
+              (-90 * (1 - u)).toFixed(1) +
+              "px) rotate(" +
+              ((1 - u) * 18 * dir).toFixed(2) +
+              "deg) scale(" +
+              (0.55 + 0.45 * u).toFixed(3) +
+              ")",
+          );
+          set(sp, "opacity", clamp(u * 1.6).toFixed(3));
+        });
+        set(L.e, "transform", at(960, y, "scale(" + fit.toFixed(4) + ")"));
+      },
+    };
+  },
+
+  // ---- ghostStack: the same word stacked in depth, a tunnel of copies ----
+  ghostStack(b, s) {
+    const size = s.size || 250,
+      wd = s.wdth || 100,
+      y = s.y || 540,
+      col = cc(s.color) || C.accent;
+    const g = el("div", b.root, "abs full");
+    const layers = s.layers ?? 7;
+    const gs = [];
+    for (let i = layers - 1; i >= 0; i--) {
+      const k = layers > 1 ? i / (layers - 1) : 0;
+      const e = type(g, s.text, { size: size * (1 - k * 0.5), wdth: wd, color: col, cls: "abs" });
+      gs.push({ e, k });
+    }
+    return {
+      g,
+      hitT: s.t + (layers - 1) * 0.05 + 0.4,
+      counter: () => [960, y],
+      update(t) {
+        gs.forEach(({ e, k }) => {
+          const t0 = s.t + k * (s.lag ?? 0.05);
+          const u = tw(t, t0, t0 + 0.5, E.outExpo);
+          const sc = (1 - k * 0.5) * lerp(0.92, 1, u);
+          const op = k === 0 ? 1 : Math.pow(1 - k, 1.5) * (0.25 + 0.55 * u);
+          set(e, "transform", at(960, y, "scale(" + sc.toFixed(4) + ")"));
+          set(e, "opacity", op.toFixed(3));
+        });
+      },
+    };
+  },
+
+  // ---- marquee: a strip of type running across the frame, edges faded ----
+  marquee(b, s) {
+    const size = s.size || 150,
+      wd = s.wdth || 110,
+      y = s.y || 540;
+    const g = el("div", b.root, "abs full");
+    const win = el("div", g, "abs full");
+    win.style.overflow = "hidden";
+    const mask = "linear-gradient(90deg, transparent 0%, #000 12%, #000 88%, transparent 100%)";
+    win.style.webkitMaskImage = mask;
+    win.style.maskImage = mask;
+    const row = el("div", win, "type");
+    row.style.position = "absolute";
+    row.style.left = "0px";
+    row.style.top = (y - size * 0.62).toFixed(0) + "px";
+    row.style.whiteSpace = "nowrap";
+    const unit = (s.text || "MAKE ANY DESIGN") + "   /   ";
+    const reps = s.reps ?? 6;
+    row.textContent = unit.repeat(reps);
+    styleType(row, { size, wdth: wd, color: cc(s.color) || C.paper });
+    const span = Math.max(1, row.offsetWidth / reps);
+    const speed = s.speed ?? 430;
+    return {
+      g,
+      hitT: s.t + 0.5,
+      counter: () => [960, y],
+      update(t) {
+        const x = -(((t - s.t) * speed) % span);
+        set(row, "transform", "translateX(" + x.toFixed(1) + "px)");
+      },
+    };
+  },
+
+  // ---- wipeIn: a hard vertical edge wipes the word out of nothing ----
+  wipeIn(b, s) {
+    const size = s.size || 300,
+      wd = s.wdth || 100,
+      y = s.y || 540,
+      col = cc(s.color) || C.accent;
+    const g = el("div", b.root, "abs full");
+    const L = letters(g, s.text, { size, wdth: wd, color: col, cls: "abs" });
+    const fit = fitTo(L.e.offsetWidth);
+    const edge = el("div", g, "abs");
+    edge.style.background = C.accent;
+    edge.style.width = "6px";
+    edge.style.height = (size * 1.15).toFixed(0) + "px";
+    const dur = s.dur ?? 0.6;
+    const t1 = s.t + dur;
+    return {
+      g,
+      hitT: t1,
+      counter: () => [960, y],
+      update(t) {
+        const u = tw(t, s.t, t1, E.outExpo);
+        const w = L.e.offsetWidth * fit;
+        const left = 960 - w / 2;
+        set(L.e, "clipPath", "inset(0 " + ((1 - u) * 100).toFixed(2) + "% 0 0)");
+        set(L.e, "transform", at(960, y, "scale(" + fit.toFixed(4) + ")"));
+        set(edge, "left", (left + (1 - u) * w).toFixed(1) + "px");
+        set(edge, "top", (y - size * 0.58).toFixed(0) + "px");
+        set(edge, "opacity", t >= t1 ? "0" : "1");
+      },
+    };
+  },
+
+  // ---- rubberIn: the word lands, stretches and settles back ----
+  rubberIn(b, s) {
+    const size = s.size || 300,
+      wd = s.wdth || 100,
+      y = s.y || 540,
+      col = cc(s.color) || C.accent;
+    const g = el("div", b.root, "abs full");
+    const L = letters(g, s.text, { size, wdth: wd, color: col, cls: "abs" });
+    const ghosts = [];
+    for (let i = 0; i < 3; i++) {
+      const e = type(g, s.text, { size, wdth: wd, color: col, cls: "abs" });
+      ghosts.push({ e, lag: (i + 1) * 0.05, op: 0.22 - i * 0.06 });
+    }
+    const dur = s.dur ?? 0.9;
+    return {
+      g,
+      hitT: s.t + 0.55,
+      counter: () => [960, y],
+      update(t) {
+        const u = tw(t, s.t, s.t + dur, E.outElastic);
+        const sx = lerp(1.32, 1, u),
+          sy = lerp(0.72, 1, u);
+        set(L.e, "transform", at(960, y, "scale(" + sx.toFixed(4) + ", " + sy.toFixed(4) + ")"));
+        ghosts.forEach(({ e, lag, op }) => {
+          const ug = tw(t, s.t + lag, s.t + lag + dur, E.outElastic);
+          set(
+            e,
+            "transform",
+            at(960, y, "scale(" + lerp(1.32, 1, ug).toFixed(4) + ", " + lerp(0.72, 1, ug).toFixed(4) + ")"),
+          );
+          set(e, "opacity", op.toFixed(3));
+        });
+      },
+    };
+  },
+
+  // ---- gridType: a grid of short words, cell by cell ----
+  gridType(b, s) {
+    const g = el("div", b.root, "abs full");
+    const cells = s.cells || [];
+    const cols = s.cols ?? 3,
+      cw = s.cellW ?? 520,
+      ch = s.cellH ?? 210,
+      gap = 26,
+      size = s.size ?? 74;
+    const rowsN = Math.ceil(cells.length / cols);
+    const x0 = 960 - (cols * cw + (cols - 1) * gap) / 2,
+      y0 = 540 - (rowsN * ch + (rowsN - 1) * gap) / 2;
+    const items = cells.map((c, i) => {
+      const txt = Array.isArray(c) ? c[0] : c;
+      const cx = x0 + (i % cols) * (cw + gap),
+        cy = y0 + Math.floor(i / cols) * (ch + gap);
+      const box = el("div", g, "abs");
+      box.style.left = cx.toFixed(0) + "px";
+      box.style.top = cy.toFixed(0) + "px";
+      box.style.width = cw + "px";
+      box.style.height = ch + "px";
+      box.style.border = "3px solid " + C.paper;
+      const tx = el("div", box, "type abs");
+      tx.textContent = txt;
+      styleType(tx, { size, wdth: 106, color: C.paper });
+      tx.style.left = "50%";
+      tx.style.top = "50%";
+      set(tx, "transform", "translate(-50%,-50%)");
+      const t0 = s.t + i * (s.step ?? 0.26);
+      b.f.bump(t0, 0.02);
+      b.f.cue(t0, "tick", 0.22);
+      return { box, tx, t0 };
+    });
+    return {
+      g,
+      hitT: s.t + (items.length - 1) * (s.step ?? 0.26) + 0.3,
+      counter: () => [960, 540],
+      update(t) {
+        items.forEach((it) => {
+          const u = tw(t, it.t0, it.t0 + 0.22, E.outExpo);
+          set(it.box, "opacity", (0.16 + 0.84 * u).toFixed(3));
+          set(it.box, "borderColor", u > 0.5 ? C.accent : C.paper);
+          styleType(it.tx, { size, wdth: 106, color: u > 0.5 ? C.accent : C.paper });
+        });
+      },
+    };
+  },
 };
 
 // ---------- Strike: "NO <thing>." over a mock of the thing, then the thing dies ----------
