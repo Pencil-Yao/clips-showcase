@@ -14,7 +14,7 @@ solgrid.ai 动效短片《倒放自己》：Rewind 块的嵌套倒放，1080p24 
 
 ## 这段是什么
 
-用同一份 spec 递归构建第二部影片，在倾斜的播放窗口里倒放，落在第一帧时窗口铺满全屏。
+在倾斜的播放窗口里倒放一部**自己的短片**（写进 `spec.js` 的固定 10 幕开场，41.5 拍），落在第一帧时窗口铺满全屏。嵌套片不依赖母版，母版定格后这一段照旧。
 
 ## 实现（这一段就是 `spec.js`）
 
@@ -25,15 +25,18 @@ solgrid.ai 动效短片《倒放自己》：Rewind 块的嵌套倒放，1080p24 
       5,
 {
         label: "PLAYBACK",
+        inner: { /* the nested film: 10 scenes / 41.5 beats, in full in spec.js */ },
       },
     ],
 ```
+
+> `inner` 里是这一段在窗口里倒着播的固定短片：10 幕 / 41.5 拍 = 20.75 s，写在 `spec.js` 里，不依赖母版。
 
 ### 可调参数
 
 | 参数 | 当前值 |
 |---|---|
-| `label` | `"PLAYBACK",` | |
+| `label` | `"PLAYBACK",` |
 
 > 参数含义见 `references/blocks.md` 的对应块小节。
 
@@ -52,4 +55,4 @@ FILM_ANGLE=vulkan python3 scripts/render.py . --res 1080 --workers 3 --out out/r
 
 ---
 
-*母版：`clips/master/` - 全部 67 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*
+*母版：`clips/master/` - 全部 79 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*

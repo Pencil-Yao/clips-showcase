@@ -36,8 +36,8 @@ solgrid.ai 动效短片《穿洞飞出》：exit 为 zoom，相机穿过字母�
 
 | 参数 | 当前值 |
 |---|---|
-| `shots` | `[ { at: 0.4, style: "slam", text: "SOLGRID", s…` | |
-| `exit` | `{ type: "zoom", at: 3.2, char: 1 },` | |
+| `shots` | `[ { at: 0.4, style: "slam", text: "SOLGRID", s…` |
+| `exit` | `{ type: "zoom", at: 3.2, char: 1 },` |
 
 > 参数含义见 `references/blocks.md` 的对应块小节。
 
@@ -56,4 +56,4 @@ FILM_ANGLE=vulkan python3 scripts/render.py . --res 1080 --workers 3 --out out/e
 
 ---
 
-*母版：`clips/master/` - 全部 67 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*
+*母版：`clips/master/` - 全部 79 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*

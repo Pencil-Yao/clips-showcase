@@ -27,6 +27,10 @@ JOBS = int(os.environ.get('MEDIA_JOBS', '4'))
 
 ENGINE_FILES = ['spec.js', 'blocks.js', 'core.js', 'compositor.js', 'main.js', 'log.svg']
 
+# the case films a clip shows inside its own window (the Round block): they are copied once,
+# small, into media/cases/ and the spec paths point there
+CASE_RE = re.compile(r'"(web/skills/cases/clips/[^"]+)"')
+
 def rows():
     out = []
     for line in open(os.path.join(CLIPS, 'layout.txt')):
@@ -45,6 +49,34 @@ def encode(src, dst):
         cmd += ['-tune', TUNE]
     cmd.append(dst)
     subprocess.run(cmd, check=True)
+
+def encode_case(src, dst):
+    """the case films only fill a small card on screen, so a small copy is enough"""
+    cmd = ['ffmpeg', '-v', 'error', '-y', '-i', src, '-vf', 'scale=960:540',
+           '-c:v', 'libx264', '-crf', '30', '-preset', 'slow', '-level', '4.2',
+           '-pix_fmt', 'yuv420p', '-movflags', '+faststart', dst]
+    subprocess.run(cmd, check=True)
+
+
+def link_cases(dst_dir):
+    """point a clip's spec at the shared case films, and make them"""
+    spec = os.path.join(dst_dir, 'spec.js')
+    if not os.path.exists(spec):
+        return
+    text = open(spec, encoding='utf-8').read()
+    refs = sorted(set(CASE_RE.findall(text)))
+    if not refs:
+        return
+    for rel in refs:
+        src = os.path.join(CLIPS, 'master', rel)
+        name = os.path.basename(rel)
+        dst = os.path.join(MEDIA, 'cases', name)
+        if os.path.exists(src) and not os.path.exists(dst):
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            encode_case(src, dst)
+    text = CASE_RE.sub(lambda m: '"../../cases/' + os.path.basename(m.group(1)) + '"', text)
+    open(spec, 'w', encoding='utf-8').write(text)
+
 
 def build(name, block):
     src_dir = os.path.join(CLIPS, block, name)
@@ -70,6 +102,7 @@ def build(name, block):
     jpg = os.path.join(src_dir, 'assets', name + '.jpg')
     if os.path.exists(jpg):
         shutil.copy2(jpg, os.path.join(dst_dir, 'assets', name + '.jpg'))
+    link_cases(dst_dir)
     # re-encoded clip
     src = os.path.join(src_dir, 'assets', name + '.mp4')
     dst = os.path.join(dst_dir, 'assets', name + '.mp4')
@@ -86,7 +119,7 @@ def prune(items):
         return removed
     for block in sorted(os.listdir(MEDIA)):
         bdir = os.path.join(MEDIA, block)
-        if not os.path.isdir(bdir) or block in ('fonts',):
+        if not os.path.isdir(bdir) or block in ('fonts', 'cases'):
             continue
         for clip in sorted(os.listdir(bdir)):
             if (clip, block) in keep:
@@ -95,12 +128,23 @@ def prune(items):
             removed.append('%s/%s' % (block, clip))
     return removed
 
+def contact_sheet(items):
+    """the overview of every clip, built from the posters that are published right now"""
+    montage = os.path.join(os.path.dirname(CLIPS), 'scripts', 'montage.py')
+    if not os.path.exists(montage):
+        return False
+    posters = [os.path.join(CLIPS, block, name, 'assets', name + '.jpg') for name, block in items]
+    posters = [p for p in posters if os.path.exists(p)]
+    if not posters:
+        return False
+    py = '/home/ypf/.venvs/kinetic-film/bin/python' if os.path.exists('/home/ypf/.venvs/kinetic-film/bin/python') else sys.executable
+    out = os.path.join(MEDIA, 'contact-sheet.jpg')
+    os.makedirs(MEDIA, exist_ok=True)
+    r = subprocess.run([py, montage, out, '6', '480'] + posters, capture_output=True, text=True)
+    return r.returncode == 0 and os.path.exists(out)
+
+
 def main():
-    # the contact sheet of every clip (from the master's posters)
-    sheet = os.path.join(CLIPS, 'master', 'out', 'contact-sheet.jpg')
-    if os.path.exists(sheet):
-        os.makedirs(MEDIA, exist_ok=True)
-        shutil.copy2(sheet, os.path.join(MEDIA, 'contact-sheet.jpg'))
     # one shared copy of the fonts
     fsrc = os.path.join(CLIPS, 'words', 'charge-true', 'fonts')
     if os.path.isdir(fsrc):
@@ -119,6 +163,7 @@ def main():
     for name, a, b in sorted(results, key=lambda r: -r[1])[:8]:
         print('%-22s %8.1f MB %8.1f MB  %+.0f%%' % (name, a/1048576, b/1048576, (b-a)*100.0/a))
     print('total %.1f MB -> %.1f MB  (%.0f%%)' % (total_a/1048576, total_b/1048576, (total_b-total_a)*100.0/total_a))
+    print('contact sheet: %s' % ('written' if contact_sheet(items) else 'skipped'))
 
 if __name__ == '__main__':
     main()

@@ -723,7 +723,7 @@ const SHOTS = {
           );
         }
         if (scr) {
-          const rr = rng(Math.floor(t * 30) + 3);
+          const rr = rng(Math.floor((t - s.t) * 30) + 3);
           L.spans.forEach((sp, i) => {
             const turn = t > scr[0] + i * B(0.2) && t < scr[1];
             const ch =
@@ -737,7 +737,7 @@ const SHOTS = {
         const gl = glt != null && t >= glt && t < glt + 0.2;
         let jx = 0;
         if (gl) {
-          const rg = rng(Math.floor(t * 60) + 11);
+          const rg = rng(Math.floor((t - s.t) * 60) + 11);
           jx = (rg() - 0.5) * 30;
           set(
             L.e,
@@ -1061,7 +1061,7 @@ const SHOTS = {
           ),
         );
         set(L.e, "opacity", tw(t, t2 - 0.01, t2 + 0.03).toFixed(3));
-        const rr = rng(Math.floor(t * 30) + 9),
+        const rr = rng(Math.floor((t - s.t) * 30) + 9),
           gl = glt != null && t >= glt && t < glt + 0.16;
         L.spans.forEach((sp, i) => {
           const turn = scr && t > scr[0] + i * B(0.3) && t < scr[1];
@@ -1233,7 +1233,7 @@ const SHOTS = {
       hitT: tJ + jit,
       counter: () => [960, y],
       update(t) {
-        const rr = rng(Math.floor(t * 30) + 17);
+        const rr = rng(Math.floor((t - s.t) * 30) + 17);
         S.parts.forEach((p, i) => {
           const t0 = s.t + i * stag;
           const u = tw(t, t0, t0 + fall, E.outExpo);
@@ -5184,13 +5184,17 @@ export class Rewind extends Scene {
       transformOrigin: "0 0",
       transform: `scale(${1250 / 1920})`,
     });
+    // the nested film is its own fixed spec (o.inner), not the film this scene happens to sit in:
+    // the clip then rewinds the same footage whatever the master film contains
+    const innerSpec = this.o.inner || f.spec;
     this.nested = new f.constructor(this.inner, {
       nested: true,
       dsf: 1,
       src: f.src,
       logo: f.logo,
-      spec: f.spec,
+      spec: innerSpec,
     });
+    this.innerDur = (innerSpec.beats * 60) / (innerSpec.bpm || 120);
     this.lines = [0, 1, 2].map(() => el("div", this.win, "abs track"));
     this.hd = el("div", this.w3, "abs mono pbhead");
     el("span", this.hd).textContent = this.o.label || "PLAYBACK";
@@ -5198,7 +5202,7 @@ export class Rewind extends Scene {
     this.bar = el("div", this.w3, "abs pbbar");
     this.bph = el("div", this.bar, "pbph");
     this.tc = el("div", this.w3, "abs mono pbtc");
-    this.from = this.o.from ?? this.t0 - 0.05;
+    this.from = this.o.from ?? (this.o.inner ? this.innerDur - 0.05 : this.t0 - 0.05);
     this.endT = this.k(7.2);
     this.rate = (this.from - 0.45) / Math.pow(this.endT - this.t0, 1.1);
     f.fast(this.t0, this.t1, 8);
@@ -5243,10 +5247,11 @@ export class Rewind extends Scene {
     set(this.hd, "transform", "translate(335px, 160px)");
     set(this.bar, "transform", "translate(335px, 932px)");
     this.spd.textContent = `◀◀  ${Math.round(18 * 1.1 * Math.pow(Math.max(0.05, t - this.t0), 0.1))}×`;
-    set(this.bph, "width", ((tn / DUR) * 100).toFixed(2) + "%");
+    set(this.bph, "width", ((tn / this.innerDur) * 100).toFixed(2) + "%");
     const s = Math.floor(tn),
       ff = Math.floor((tn % 1) * 60);
-    this.tc.textContent = `00:${String(s).padStart(2, "0")}:${String(ff).padStart(2, "0")}  /  00:${Math.floor(DUR)}:${String(Math.floor((DUR % 1) * 60)).padStart(2, "0")}`;
+    const td = this.innerDur;
+    this.tc.textContent = `00:${String(s).padStart(2, "0")}:${String(ff).padStart(2, "0")}  /  00:${Math.floor(td)}:${String(Math.floor((td % 1) * 60)).padStart(2, "0")}`;
     set(
       this.tc,
       "transform",
@@ -5766,5 +5771,993 @@ export class Picture extends Scene {
         from: 0.6,
       });
     });
+  }
+}// ---------- Data: one chart operation per clip, drawn on the light ground ----------
+// The data clips are the only light-ground scenes in the film: 底·浅灰蓝 #F6F8FE ground,
+// 主体·深黑 #0B0F14 marks and labels, 强调·黄绿 #C6FF3D on exactly one thing per clip.
+// Every clip does ONE chart operation (grow / overtake / rescale / regroup / sweep) and nothing else.
+const INK = '#0B0F14';
+const ACC = '#C6FF3D';
+const GRIDC = 'rgba(11,15,20,0.14)';
+const MUTE = 'rgba(11,15,20,0.45)';
+let DATA_UID = 0;
+
+// SVG attributes need setAttribute, not style
+const sa = (e, k, v) => {
+  if (e.getAttribute(k) !== v) e.setAttribute(k, v);
+};
+
+function dText(parent, str, x, y, o = {}) {
+  const e = svg('text', parent, {
+    x: x,
+    y: y,
+    'font-family': o.family || 'JBM',
+    'font-size': o.size || 22,
+    'font-weight': o.weight || 500,
+    fill: o.fill || INK,
+    'text-anchor': o.anchor || 'start',
+    'letter-spacing': o.ls != null ? o.ls : 0,
+  });
+  e.textContent = str;
+  return e;
+}
+
+function dLine(parent, x1, y1, x2, y2, o = {}) {
+  return svg('line', parent, {
+    x1: x1,
+    y1: y1,
+    x2: x2,
+    y2: y2,
+    stroke: o.stroke || GRIDC,
+    'stroke-width': o.width || 1.5,
+    'stroke-linecap': 'round',
+    opacity: o.opacity != null ? o.opacity : 1,
+  });
+}
+
+function dHead(s, title, sub) {
+  dText(s.svg, title || '', 132, 168, { family: 'Archivo', size: 46, weight: 800, fill: INK });
+  if (sub) dText(s.svg, sub, 132, 208, { size: 22, fill: MUTE });
+}
+
+// ---------- 1. bar race: eight bars grow, then one overtakes the rest ----------
+function dBarRace(s, o) {
+  const cats = o.cats,
+    aft = o.after,
+    n = cats.length;
+  const X0 = 620,
+    X1 = 1690,
+    Y0 = 320,
+    RH = 66;
+  const max = Math.max(...cats.map((c) => c[1]), ...aft.map((c) => c[1]));
+  const wid = (v) => ((X1 - X0) * v) / max;
+  dHead(s, o.title, o.sub);
+  dText(s.svg, o.unit || '', X1, 168, { size: 22, anchor: 'end', fill: MUTE });
+  const order1 = cats.map((c, i) => i).sort((a, b) => cats[b][1] - cats[a][1]);
+  const order2 = aft.map((c, i) => i).sort((a, b) => aft[b][1] - aft[a][1]);
+  const rank1 = {},
+    rank2 = {};
+  order1.forEach((i, r) => (rank1[i] = r));
+  order2.forEach((i, r) => (rank2[i] = r));
+  const lead = order2[0];
+  const bars = cats.map((c, i) => {
+    const g = svg('g', s.svg);
+    const rect = svg('rect', g, { x: X0, y: -13, width: 0, height: 26, rx: 4, fill: INK });
+    const val = dText(g, '', X0 + 16, 9, { size: 24, weight: 700 });
+    const nm = dText(g, c[0], X0 - 24, 9, {
+      family: 'Archivo',
+      size: 24,
+      weight: 600,
+      anchor: 'end',
+      fill: MUTE,
+    });
+    return { g, rect, val, nm };
+  });
+  const ring = svg('circle', s.svg, {
+    cx: 0,
+    cy: 0,
+    r: 26,
+    fill: 'none',
+    stroke: ACC,
+    'stroke-width': 3,
+    opacity: 0,
+  });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const mo = tw(lt, 1.35, 2.2, E.inOutCubic);
+      const ac = tw(lt, 1.5, 1.95, E.outCubic);
+      bars.forEach((b, i) => {
+        const gs = 0.12 + rank1[i] * 0.07;
+        const gr = tw(lt, gs, gs + 0.55, E.outCubic);
+        const v = lerp(cats[i][1], aft[i][1], mo);
+        const y = Y0 + lerp(rank1[i], rank2[i], mo) * RH;
+        const w = wid(v) * gr;
+        const col = i === lead ? mixc(INK, ACC, ac) : INK;
+        sa(b.rect, 'width', w.toFixed(1));
+        sa(b.rect, 'fill', col);
+        sa(b.g, 'transform', `translate(0 ${y.toFixed(1)})`);
+        b.val.textContent = Math.round(v) + (o.unit || '');
+        sa(b.val, 'x', (X0 + w + 16).toFixed(1));
+        sa(b.val, 'fill', col);
+        // while the bars swap rows the names would print on top of each other
+        sa(b.nm, 'opacity', clamp(1 - tw(lt, 1.3, 1.55) + tw(lt, 2.0, 2.2), 0, 1).toFixed(3));
+      });
+      const ly = Y0 + rank2[lead] * RH,
+        lw = wid(aft[lead][1]);
+      sa(ring, 'cx', (X0 + lw).toFixed(1));
+      sa(ring, 'cy', ly.toFixed(1));
+      const rq = tw(lt, 2.05, 2.45, E.outCubic);
+      sa(ring, 'opacity', rq.toFixed(3));
+      sa(ring, 'r', (26 - 9 * rq).toFixed(1));
+      sa(ring, 'stroke-width', (3 * rq).toFixed(2));
+    },
+  };
+}
+
+// ---------- 2. slope pair: two years, one category rising ----------
+function dSlopePair(s, o) {
+  const cats = o.cats;
+  const XL = 740,
+    XR = 1230,
+    Y0 = 860,
+    TOP = 280;
+  const maxV = Math.max(...cats.map((c) => Math.max(c[1], c[2])));
+  const yOf = (v) => Y0 - (v / maxV) * (Y0 - TOP);
+  dHead(s, o.title, o.sub);
+  dText(s.svg, o.left || '', XL, 214, { size: 26, weight: 700, anchor: 'middle', fill: MUTE });
+  dText(s.svg, o.right || '', XR, 214, { size: 26, weight: 700, anchor: 'middle', fill: MUTE });
+  dLine(s.svg, XL, 290, XL, Y0, { stroke: GRIDC, width: 2 });
+  dLine(s.svg, XR, 290, XR, Y0, { stroke: GRIDC, width: 2 });
+  const up = cats.map((c, i) => i).filter((i) => cats[i][2] > cats[i][1]);
+  const hero = up.length ? up[0] : 0;
+  const items = cats.map((c, i) => {
+    const y0 = yOf(c[1]),
+      y1 = yOf(c[2]);
+    const line = svg('line', s.svg, {
+      x1: XL,
+      y1: y0,
+      x2: XL,
+      y2: y0,
+      stroke: i === hero ? ACC : INK,
+      'stroke-width': i === hero ? 6 : 3,
+      'stroke-linecap': 'round',
+    });
+    const dl = svg('circle', s.svg, { cx: XL, cy: y0, r: 0, fill: INK });
+    const dr = svg('circle', s.svg, { cx: XR, cy: y1, r: 0, fill: i === hero ? ACC : INK });
+    const tl = dText(s.svg, '', XL - 28, y0 + 9, { size: 26, weight: 700, anchor: 'end' });
+    const tr = dText(s.svg, '', XR + 28, y1 + 9, {
+      size: 26,
+      weight: 700,
+      fill: i === hero ? ACC : INK,
+    });
+    dText(s.svg, c[0], XL - 150, y0 + 9, {
+      family: 'Archivo',
+      size: 22,
+      weight: 600,
+      anchor: 'end',
+      fill: MUTE,
+    });
+    return { c, y0, y1, line, dl, dr, tl, tr };
+  });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      items.forEach((it, i) => {
+        const ps = 0.1 + i * 0.08,
+          pl = tw(lt, ps, ps + 0.3, E.outBack);
+        sa(it.dl, 'r', (12 * pl).toFixed(2));
+        it.tl.textContent = it.c[1];
+        sa(it.tl, 'opacity', pl.toFixed(3));
+        const ls = 0.55 + i * 0.12,
+          lu = tw(lt, ls, ls + 0.75, E.inOutCubic);
+        sa(it.line, 'x2', (XL + (XR - XL) * lu).toFixed(1));
+        sa(it.line, 'y2', (it.y0 + (it.y1 - it.y0) * lu).toFixed(1));
+        const rs = ls + 0.75,
+          ru = tw(lt, rs, rs + 0.3, E.outBack),
+          cu = tw(lt, rs, rs + 0.4);
+        sa(it.dr, 'r', (12 * ru).toFixed(2));
+        it.tr.textContent = Math.round(lerp(it.c[1], it.c[2], cu));
+        sa(it.tr, 'opacity', ru.toFixed(3));
+      });
+    },
+  };
+}
+
+// ---------- 3. waffle: 100 squares, filled one by one ----------
+function dWaffle(s, o) {
+  const pct = o.pct,
+    cols = 10,
+    rows = 10,
+    cell = 64,
+    gap = 10;
+  const X0 = 300,
+    Y0 = 268;
+  dHead(s, o.title, o.sub);
+  const cells = [];
+  for (let i = 0; i < cols * rows; i++) {
+    const r = Math.floor(i / cols),
+      c = i % cols;
+    const x = X0 + c * (cell + gap),
+      y = Y0 + r * (cell + gap);
+    svg('rect', s.svg, {
+      x: x,
+      y: y,
+      width: cell,
+      height: cell,
+      rx: 7,
+      fill: 'rgba(11,15,20,0.07)',
+      stroke: GRIDC,
+      'stroke-width': 1.5,
+    });
+    const fg = svg('rect', s.svg, {
+      x: x,
+      y: y,
+      width: cell,
+      height: cell,
+      rx: 7,
+      fill: INK,
+      opacity: 0,
+    });
+    cells.push({ fg, cx: x + cell / 2, cy: y + cell / 2 });
+  }
+  dText(s.svg, o.numLabel || '', 1430, 420, {
+    family: 'Archivo',
+    size: 30,
+    weight: 700,
+    anchor: 'middle',
+    fill: MUTE,
+  });
+  const num = dText(s.svg, '0', 1430, 600, {
+    family: 'Archivo',
+    size: 210,
+    weight: 800,
+    anchor: 'middle',
+    fill: ACC,
+  });
+  dText(s.svg, o.note || '', 1430, 680, { size: 22, anchor: 'middle', fill: MUTE });
+  svg('rect', s.svg, { x: 300, y: 1044, width: 22, height: 22, rx: 4, fill: INK });
+  dText(s.svg, o.legA || '', 336, 1062, { size: 22, fill: MUTE });
+  svg('rect', s.svg, {
+    x: 560,
+    y: 1044,
+    width: 22,
+    height: 22,
+    rx: 4,
+    fill: 'rgba(11,15,20,0.05)',
+    stroke: GRIDC,
+    'stroke-width': 1.5,
+  });
+  dText(s.svg, o.legB || '', 596, 1062, { size: 22, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      cells.forEach((c, i) => {
+        const p = i < pct ? tw(lt, 0.12 + i * 0.021, 0.3 + i * 0.021, E.outCubic) : 0;
+        sa(c.fg, 'fill', i === pct - 1 ? ACC : INK);
+        sa(c.fg, 'opacity', p.toFixed(3));
+        const k = 1 + 0.35 * (1 - p);
+        sa(
+          c.fg,
+          'transform',
+          `translate(${c.cx} ${c.cy}) scale(${k.toFixed(3)}) translate(${(-c.cx).toFixed(1)} ${(-c.cy).toFixed(1)})`,
+        );
+      });
+      const cu = tw(lt, 0.12, 0.3 + (pct - 1) * 0.021, E.outCubic);
+      num.textContent = Math.round(pct * cu) + (o.unit || '');
+    },
+  };
+}
+
+// ---------- 4. axis shock: a value breaks the frame, the axis has to move ----------
+function dAxisShock(s, o) {
+  const X0 = 340,
+    X1 = 1650,
+    Y1 = 810,
+    TOP = 250;
+  const max0 = o.max0,
+    max1 = o.max1,
+    spike = o.spike;
+  const vals = o.series.concat([spike]);
+  const px = (i) => X0 + ((X1 - X0) * i) / (vals.length - 1);
+  const yOf = (v, max) => Y1 - (v / max) * (Y1 - TOP);
+  dHead(s, o.title, o.sub);
+  dLine(s.svg, X0, Y1, X1, Y1, { stroke: 'rgba(11,15,20,0.28)', width: 2 });
+  dLine(s.svg, X0, TOP - 10, X0, Y1, { stroke: 'rgba(11,15,20,0.28)', width: 2 });
+
+  const tickGroup = (max) => {
+    const g = svg('g', s.svg);
+    for (let k = 0; k <= 4; k++) {
+      const v = (max / 4) * k,
+        y = yOf(v, max);
+      dLine(g, X0 - 12, y, X0, y, { stroke: 'rgba(11,15,20,0.28)', width: 1.5 });
+      dText(g, String(Math.round(v)), X0 - 22, y + 8, {
+        size: 20,
+        anchor: 'end',
+        fill: k === 4 ? ACC : MUTE,
+      });
+    }
+    return g;
+  };
+  const g0 = tickGroup(max0),
+    g1 = tickGroup(max1);
+
+  const line = svg('polyline', s.svg, {
+    points: '',
+    fill: 'none',
+    stroke: INK,
+    'stroke-width': 4,
+    'stroke-linejoin': 'round',
+    'stroke-linecap': 'round',
+  });
+  const area = svg('polygon', s.svg, {
+    points: '',
+    fill: 'rgba(11,15,20,0.08)',
+    stroke: 'none',
+  });
+  const dots = vals.map((v, i) =>
+    svg('circle', s.svg, { cx: px(i), cy: yOf(v, max0), r: 0, fill: INK }),
+  );
+  s.f.shake(s.t0 + 1.46, 9, 13);
+  s.f.bump(s.t0 + 1.46, 0.03);
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const drawU = tw(lt, 0.15, 1.05, E.outCubic);
+      const spU = tw(lt, 1.05, 1.4, E.inCubic);
+      const rsU = tw(lt, 1.45, 1.95, E.inOutCubic);
+      const max = lerp(max0, max1, rsU);
+      const off = spU * (1 - rsU);
+      const pts = vals.map((v, i) => {
+        // only the new value breaks the frame; the rest of the series just rescales
+        const y = i === vals.length - 1 ? lerp(yOf(v, max), -260, off) : yOf(v, max);
+        return [px(i), y];
+      });
+      const rev = drawU * (vals.length - 1);
+      const shown = [];
+      for (let i = 0; i < pts.length; i++) {
+        if (i <= rev) shown.push(pts[i]);
+        else {
+          const k = rev - Math.floor(rev);
+          const a = pts[Math.floor(rev)],
+            b = pts[Math.ceil(rev)];
+          shown.push([lerp(a[0], b[0], k), lerp(a[1], b[1], k)]);
+          break;
+        }
+      }
+      sa(line, 'points', shown.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" "));
+      sa(
+        area,
+        'points',
+        shown.length
+          ? shown.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ") +
+            ` ${px(shown.length - 1).toFixed(1)},${Y1} ${X0},${Y1}`
+          : '',
+      );
+      dots.forEach((d, i) => {
+        const on =
+          i < rev ? 1 : i === Math.ceil(rev) && rev < vals.length - 1 ? rev - Math.floor(rev) : 0;
+        sa(d, 'cx', px(i).toFixed(1));
+        sa(d, 'cy', (pts[i] ? pts[i][1] : yOf(vals[i], max)).toFixed(1));
+        sa(d, 'r', (7 * on).toFixed(2));
+        sa(d, 'fill', i === vals.length - 1 ? ACC : INK);
+      });
+      sa(g0, 'opacity', (1 - rsU).toFixed(3));
+      sa(g1, 'opacity', rsU.toFixed(3));
+    },
+  };
+}
+
+// ---------- 5. dot swarm: scattered dots regroup into a grid, the good ones in accent ----------
+function dDotSwarm(s, o) {
+  const total = o.total || 24,
+    okN = o.ok || 16;
+  const rnd = rng(11);
+  const cols = 6,
+    rows = Math.ceil(total / cols),
+    cell = 148;
+  const gx = 960 - ((cols - 1) * cell) / 2,
+    gy = 500 - ((rows - 1) * cell) / 2;
+  const vals = Array.from({ length: total }, () => rnd());
+  const ranked = vals.map((v, i) => i).sort((a, b) => vals[b] - vals[a]);
+  const qual = new Set(ranked.slice(0, okN));
+  dHead(s, o.title, o.sub);
+  const dots = Array.from({ length: total }, (_, i) => {
+    const c = i % cols,
+      r = Math.floor(i / cols);
+    const tx = gx + c * cell,
+      ty = gy + r * cell;
+    const sx = 240 + rnd() * 1440,
+      sy = 260 + rnd() * 580;
+    const dot = svg('circle', s.svg, {
+      cx: sx,
+      cy: sy,
+      r: 13,
+      fill: INK,
+      stroke: 'none',
+    });
+    return { dot, sx, sy, tx, ty };
+  });
+  const lab = dText(s.svg, '', 960, 950, {
+    family: 'Archivo',
+    size: 44,
+    weight: 700,
+    anchor: 'middle',
+    fill: INK,
+  });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      dots.forEach((d, i) => {
+        const ts = 0.5 + i * 0.045,
+          tu = tw(lt, ts, ts + 0.75, E.inOutCubic);
+        sa(d.dot, 'cx', lerp(d.sx, d.tx, tu).toFixed(1));
+        sa(d.dot, 'cy', lerp(d.sy, d.ty, tu).toFixed(1));
+        const q = qual.has(i),
+          arr = tw(lt, ts + 0.75, ts + 0.95, E.outBack);
+        sa(d.dot, 'r', (q ? lerp(13, 15, arr) : 13).toFixed(2));
+        sa(d.dot, 'fill', q ? (arr > 0.12 ? ACC : INK) : 'rgba(11,15,20,0.10)');
+        sa(d.dot, 'stroke', q ? 'none' : INK);
+        sa(d.dot, 'stroke-width', q ? 0 : 2.5);
+      });
+      const ap = tw(lt, 2.0, 2.4, E.outCubic);
+      lab.textContent = okN + ' / ' + total + ' ' + (o.unit || '');
+      sa(lab, 'opacity', ap.toFixed(3));
+      sa(lab, 'transform', `translate(0 ${((1 - ap) * 26).toFixed(1)})`);
+    },
+  };
+}
+
+// ---------- 6. slider scrub: one divider wipes the old chart into the new one ----------
+function dSliderScrub(s, o) {
+  const cats = o.cats,
+    before = o.before,
+    after = o.after;
+  const X0 = 580,
+    X1 = 1690,
+    Y0 = 340,
+    RH = 74;
+  const max = Math.max(...before, ...after);
+  const wid = (v) => ((X1 - X0) * v) / max;
+  const uid = s.uid;
+  dHead(s, o.title, o.sub);
+  dText(s.svg, o.left || '', X0 - 24, 262, {
+    family: 'Archivo',
+    size: 26,
+    weight: 700,
+    anchor: 'end',
+    fill: MUTE,
+  });
+  dText(s.svg, o.right || '', X1 + 24, 262, {
+    family: 'Archivo',
+    size: 26,
+    weight: 700,
+    anchor: 'end',
+    fill: INK,
+  });
+  const defs = svg('defs', s.svg);
+  const ca = svg('clipPath', defs, { id: 'dclipA' + uid });
+  const ra = svg('rect', ca, { x: -800, y: -800, width: 3000, height: 3000 });
+  const cb = svg('clipPath', defs, { id: 'dclipB' + uid });
+  const rb = svg('rect', cb, { x: -800, y: -800, width: 3000, height: 3000 });
+  const gA = svg('g', s.svg, { 'clip-path': `url(#dclipA${uid})` });
+  const gB = svg('g', s.svg, { 'clip-path': `url(#dclipB${uid})` });
+  cats.forEach((c, i) => {
+    const y = Y0 + i * RH;
+    const mk = (g, v, fill, op) => {
+      const rect = svg('rect', g, { x: X0, y: y - 13, width: wid(v), height: 26, rx: 4, fill: fill });
+      sa(rect, 'opacity', op);
+      const val = dText(g, v + (o.unit || ''), X0 + wid(v) + 16, y + 9, {
+        size: 24,
+        weight: 700,
+        fill: fill,
+      });
+      sa(val, 'opacity', op);
+      return rect;
+    };
+    mk(gA, before[i], 'rgba(11,15,20,0.32)', 1);
+    mk(gB, after[i], INK, 1);
+    dText(gA, c, X0 - 24, y + 9, {
+      family: 'Archivo',
+      size: 24,
+      weight: 600,
+      anchor: 'end',
+      fill: 'rgba(11,15,20,0.32)',
+    });
+    dText(gB, c, X0 - 24, y + 9, {
+      family: 'Archivo',
+      size: 24,
+      weight: 600,
+      anchor: 'end',
+      fill: MUTE,
+    });
+  });
+  const div = svg('line', s.svg, {
+    x1: X1,
+    y1: 250,
+    x2: X1,
+    y2: 860,
+    stroke: ACC,
+    'stroke-width': 5,
+  });
+  const knob = svg('circle', s.svg, { cx: X1, cy: 555, r: 26, fill: ACC });
+  const grip = svg('g', s.svg);
+  dText(grip, '◀', X1 - 12, 563, { size: 18, anchor: 'middle', fill: INK, weight: 700 });
+  dText(grip, '▶', X1 + 12, 563, { size: 18, anchor: 'middle', fill: INK, weight: 700 });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const fast = tw(lt, 0.35, 0.95, E.outExpo);
+      const slow = tw(lt, 0.95, 2.15, E.inOutCubic);
+      const u = lt < 0.35 ? 0 : lt < 0.95 ? fast * 0.45 : lerp(0.45, 1, slow);
+      const x = X1 - (X1 - X0) * u;
+      sa(ra, 'x', '-800');
+      sa(ra, 'width', (x + 800).toFixed(1));
+      sa(rb, 'x', x.toFixed(1));
+      sa(rb, 'width', '3000');
+      sa(div, 'x1', x.toFixed(1));
+      sa(div, 'x2', x.toFixed(1));
+      sa(knob, 'cx', x.toFixed(1));
+      sa(grip, 'transform', `translate(${(x - X1).toFixed(1)} 0)`);
+    },
+  };
+}
+
+// ---------- 7. grouped bars: two periods side by side, one category jumps ----------
+function dGroupedBars(s, o) {
+  const cats = o.cats,
+    n = cats.length,
+    X0 = 380,
+    X1 = 1700,
+    Y0 = 880,
+    TOP = 330,
+    CW = (X1 - X0) / n,
+    BW = Math.min(74, (CW - 90) / 2);
+  const max = Math.max(...cats.map((c) => Math.max(c[1], c[2])));
+  const hOf = (v) => (v / max) * (Y0 - TOP);
+  const jump = cats.reduce((b, c, i) => (c[2] - c[1] > cats[b][2] - cats[b][1] ? i : b), 0);
+  dHead(s, o.title, o.sub);
+  svg('rect', s.svg, { x: 132, y: 262, width: 22, height: 22, rx: 4, fill: 'rgba(11,15,20,0.3)' });
+  dText(s.svg, o.left || '上期', 168, 281, { size: 24, fill: MUTE });
+  svg('rect', s.svg, { x: 320, y: 262, width: 22, height: 22, rx: 4, fill: INK });
+  dText(s.svg, o.right || '本期', 356, 281, { size: 24, fill: INK });
+  dLine(s.svg, X0 - 40, Y0, X1, Y0, { stroke: 'rgba(11,15,20,0.35)', width: 2 });
+  const cols = cats.map((c, i) => {
+    const cx = X0 + i * CW + CW / 2;
+    const a = svg('rect', s.svg, {
+      x: cx - BW - 6,
+      y: Y0,
+      width: BW,
+      height: 0,
+      rx: 5,
+      fill: 'rgba(11,15,20,0.3)',
+    });
+    const b = svg('rect', s.svg, { x: cx + 6, y: Y0, width: BW, height: 0, rx: 5, fill: INK });
+    const va = dText(s.svg, '', cx - BW / 2 - 6, Y0, { size: 22, weight: 700, anchor: 'middle', fill: MUTE });
+    const vb = dText(s.svg, '', cx + BW / 2 + 6, Y0, { size: 22, weight: 700, anchor: 'middle', fill: INK });
+    dText(s.svg, c[0], cx, Y0 + 46, { family: 'Archivo', size: 24, weight: 600, anchor: 'middle', fill: MUTE });
+    return { c, cx, a, b, va, vb };
+  });
+  const delta = dText(s.svg, '', 0, 0, { family: 'Archivo', size: 34, weight: 800, anchor: 'middle', fill: ACC });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      cols.forEach((it, i) => {
+        const pa = tw(lt, 0.12 + i * 0.07, 0.62 + i * 0.07, E.outCubic);
+        const pb = tw(lt, 0.62 + i * 0.07, 1.2 + i * 0.07, E.outCubic);
+        const ha = hOf(it.c[1]) * pa,
+          hb = hOf(it.c[2]) * pb;
+        sa(it.a, 'y', (Y0 - ha).toFixed(1));
+        sa(it.a, 'height', ha.toFixed(1));
+        sa(it.b, 'y', (Y0 - hb).toFixed(1));
+        sa(it.b, 'height', hb.toFixed(1));
+        sa(it.va, 'y', (Y0 - ha - 14).toFixed(1));
+        sa(it.va, 'opacity', pa.toFixed(3));
+        it.va.textContent = it.c[1] + (o.unit || '');
+        sa(it.vb, 'y', (Y0 - hb - 14).toFixed(1));
+        sa(it.vb, 'opacity', pb.toFixed(3));
+        it.vb.textContent = it.c[2] + (o.unit || '');
+      });
+      const at = tw(lt, 1.5, 1.95, E.outBack);
+      const j = cols[jump];
+      sa(j.b, 'fill', ACC);
+      sa(j.vb, 'fill', ACC);
+      sa(delta, 'x', j.cx);
+      sa(delta, 'y', (Y0 - hOf(j.c[2]) - 58).toFixed(1));
+      sa(delta, 'opacity', at.toFixed(3));
+      delta.textContent = '+' + (j.c[2] - j.c[1]) + (o.unit || '');
+    },
+  };
+}
+
+// ---------- 8. multi line: four series over time, the leader is one colour ----------
+function dMultiLine(s, o) {
+  const series = o.series,
+    m = series[0][1].length,
+    X0 = 460,
+    X1 = 1660,
+    Y0 = 850,
+    TOP = 320,
+    STEP = (X1 - X0) / (m - 1);
+  const all = series.flatMap((sr) => sr[1]);
+  const max = o.yMax || Math.max(...all) * 1.1;
+  const xOf = (j) => X0 + j * STEP;
+  const yOf = (v) => Y0 - (v / max) * (Y0 - TOP);
+  dHead(s, o.title, o.sub);
+  for (let g = 0; g <= 4; g++) {
+    const y = lerp(TOP, Y0, g / 4);
+    dLine(s.svg, X0, y, X1, y, { stroke: GRIDC, width: 1.5 });
+  }
+  (o.xLabels || []).forEach((t, j) => {
+    dText(s.svg, t, xOf(j), Y0 + 40, { size: 22, anchor: 'middle', fill: MUTE });
+  });
+  const lead = series.reduce((b, sr, i) => (sr[1][m - 1] > series[b][1][m - 1] ? i : b), 0);
+  const lines = series.map((sr, i) => {
+    const ln = svg('polyline', s.svg, {
+      points: '',
+      fill: 'none',
+      stroke: i === lead ? ACC : INK,
+      'stroke-width': i === lead ? 6 : 3,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    });
+    const dots = sr[1].map((v, j) =>
+      svg('circle', s.svg, { cx: xOf(j), cy: yOf(v), r: 0, fill: i === lead ? ACC : INK }),
+    );
+    const lab = dText(s.svg, '', 0, 0, { family: 'Archivo', size: 30, weight: 800, fill: i === lead ? ACC : INK });
+    const name = dText(s.svg, sr[0], 0, 0, { size: 24, weight: 700, fill: i === lead ? ACC : MUTE });
+    return { sr, i, ln, dots, lab, name };
+  });
+  // the end labels can land on top of each other when two series end close together
+  const labelY = {};
+  lines
+    .map((L, k) => ({ k: k, y: yOf(L.sr[1][m - 1]) }))
+    .sort((a, b) => a.y - b.y)
+    .reduce((prev, o) => {
+      const y = Math.max(o.y, prev + 92);   // the value and the name under it need room
+      labelY[o.k] = y;
+      return y;
+    }, -1e9);
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const p = clamp((lt - 0.25) / 2.1) * (m - 1);
+      lines.forEach((L, k) => {
+        const st = 0.25 + k * 0.14;
+        const u = clamp((lt - st) / 1.5);
+        const pp = u * (m - 1);
+        const pts = [];
+        const full = Math.min(m - 1, Math.floor(pp));
+        for (let j = 0; j <= full; j++) pts.push(xOf(j).toFixed(1) + ',' + yOf(L.sr[1][j]).toFixed(1));
+        const f = pp - full;
+        if (full < m - 1 && f > 0)
+          pts.push(
+            xOf(full + f).toFixed(1) + ',' + yOf(lerp(L.sr[1][full], L.sr[1][full + 1], f)).toFixed(1),
+          );
+        sa(L.ln, 'points', pts.join(' '));
+        L.dots.forEach((d, j) => {
+          const on = j <= full + (f > 0 ? 1 : 0) ? tw(lt, st + (j / (m - 1)) * 1.5, st + (j / (m - 1)) * 1.5 + 0.2) : 0;
+          sa(d, 'r', (7 * on).toFixed(2));
+        });
+        const last = L.sr[1][m - 1];
+        const ly = labelY[k];
+        sa(L.lab, 'x', (X1 + 26).toFixed(1));
+        sa(L.lab, 'y', (ly + 10).toFixed(1));
+        sa(L.lab, 'opacity', tw(lt, 2.25 + k * 0.05, 2.5 + k * 0.05).toFixed(3));
+        L.lab.textContent = last + (o.unit || '');
+        sa(L.name, 'x', (X1 + 26).toFixed(1));
+        sa(L.name, 'y', (ly + 46).toFixed(1));
+        sa(L.name, 'opacity', tw(lt, 2.25 + k * 0.05, 2.5 + k * 0.05).toFixed(3));
+        L.name.textContent = L.sr[0];
+      });
+    },
+  };
+}
+
+// ---------- 9. dumbbell: where each category started and where it ended ----------
+function dDumbbell(s, o) {
+  const cats = o.cats.slice().sort((a, b) => b[2] - b[1] - (a[2] - a[1]));
+  const n = cats.length,
+    X0 = 700,
+    X1 = 1650,
+    Y0 = 330,
+    RH = 118;
+  const max = Math.max(...cats.map((c) => Math.max(c[1], c[2])));
+  const wid = (v) => (v / max) * (X1 - X0);
+  const hero = 0;
+  dHead(s, o.title, o.sub);
+  dText(s.svg, o.left || '起点', X0, 288, { size: 24, weight: 700, fill: MUTE });
+  dText(s.svg, o.right || '终点', X1, 288, { size: 24, weight: 700, anchor: 'end', fill: INK });
+  const rows = cats.map((c, i) => {
+    const y = Y0 + i * RH + 40;
+    dLine(s.svg, X0 - 30, y, X1 + 20, y, { stroke: GRIDC, width: 1.5 });
+    dText(s.svg, c[0], X0 - 60, y + 9, {
+      family: 'Archivo',
+      size: 26,
+      weight: 600,
+      anchor: 'end',
+      fill: MUTE,
+    });
+    const bar = svg('line', s.svg, {
+      x1: X0,
+      y1: y,
+      x2: X0,
+      y2: y,
+      stroke: i === hero ? ACC : 'rgba(11,15,20,0.35)',
+      'stroke-width': 6,
+      'stroke-linecap': 'round',
+    });
+    const dl = svg('circle', s.svg, { cx: X0 + wid(c[1]), cy: y, r: 0, fill: 'none', stroke: INK, 'stroke-width': 4 });
+    const dr = svg('circle', s.svg, { cx: X0 + wid(c[2]), cy: y, r: 0, fill: i === hero ? ACC : INK });
+    const vl = dText(s.svg, '', X0 + wid(c[1]) - 16, y - 26, { size: 24, weight: 700, anchor: 'end', fill: MUTE });
+    const vr = dText(s.svg, '', X0 + wid(c[2]) + 16, y - 26, {
+      size: 24,
+      weight: 700,
+      anchor: 'start',
+      fill: i === hero ? ACC : INK,
+    });
+    return { c, y, bar, dl, dr, vl, vr };
+  });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      rows.forEach((it, i) => {
+        const s0 = 0.12 + i * 0.09,
+          s1 = 0.5 + i * 0.09,
+          s2 = 1.15 + i * 0.09;
+        const pl = tw(lt, s0, s0 + 0.3, E.outBack);
+        const pl2 = tw(lt, s1, s1 + 0.55, E.inOutCubic);
+        const pr = tw(lt, s2, s2 + 0.3, E.outBack);
+        const xa = X0 + wid(it.c[1]),
+          xb = X0 + wid(it.c[2]);
+        sa(it.dl, 'r', (11 * pl).toFixed(2));
+        sa(it.bar, 'x1', xa.toFixed(1));
+        sa(it.bar, 'x2', (xa + (xb - xa) * pl2).toFixed(1));
+        sa(it.dr, 'cx', (xa + (xb - xa) * pr).toFixed(1));
+        sa(it.dr, 'r', (13 * pr).toFixed(2));
+        it.vl.textContent = it.c[1] + (o.unit || '');
+        sa(it.vl, 'opacity', pl.toFixed(3));
+        it.vr.textContent = it.c[2] + (o.unit || '');
+        sa(it.vr, 'x', (xa + (xb - xa) * pr + 16).toFixed(1));
+        sa(it.vr, 'opacity', pr.toFixed(3));
+      });
+    },
+  };
+}
+
+// ---------- 10. diverging bars: above the line, below the line ----------
+function dDiverging(s, o) {
+  const cats = o.cats,
+    n = cats.length,
+    X0 = 380,
+    X1 = 1790,
+    XC = 1085,
+    Y0 = 330,
+    RH = 118;
+  const max = Math.max(...cats.map((c) => Math.abs(c[1])));
+  const wid = (v) => (Math.abs(v) / max) * (XC - X0);
+  const hero = cats.reduce((b, c, i) => (c[1] > cats[b][1] ? i : b), 0);
+  dHead(s, o.title, o.sub);
+  dLine(s.svg, XC, Y0 - 40, XC, Y0 + n * RH, { stroke: 'rgba(11,15,20,0.4)', width: 2 });
+  const rows = cats.map((c, i) => {
+    const y = Y0 + i * RH + 40;
+    const w = wid(c[1]);
+    const rect = svg('rect', s.svg, {
+      x: c[1] >= 0 ? XC : XC - w,
+      y: y - 20,
+      width: 0,
+      height: 40,
+      rx: 5,
+      fill: i === hero ? ACC : INK,
+    });
+    const val = dText(s.svg, '', XC, y + 10, {
+      size: 26,
+      weight: 800,
+      anchor: c[1] >= 0 ? 'start' : 'end',
+      fill: i === hero ? ACC : INK,
+    });
+    dText(s.svg, c[0], 300, y + 10, {
+      family: 'Archivo',
+      size: 26,
+      weight: 600,
+      anchor: 'end',
+      fill: MUTE,
+    });
+    return { c, y, rect, val, w };
+  });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      rows.forEach((it, i) => {
+        const p = tw(lt, 0.15 + i * 0.1, 0.75 + i * 0.1, E.outCubic);
+        const w = it.w * p;
+        sa(it.rect, 'width', w.toFixed(1));
+        sa(it.rect, 'x', (it.c[1] >= 0 ? XC : XC - w).toFixed(1));
+        const vx = it.c[1] >= 0 ? XC + w + 16 : XC - w - 16;
+        sa(it.val, 'x', vx.toFixed(1));
+        sa(it.val, 'opacity', p.toFixed(3));
+        it.val.textContent = (it.c[1] > 0 ? '+' : '') + it.c[1] + (o.unit || '');
+      });
+    },
+  };
+}
+
+// ---------- 11. bump chart: the ranking swaps, the lines cross ----------
+function dBumpChart(s, o) {
+  const items = o.items,
+    m = items[0][1].length,
+    X0 = 470,
+    X1 = 1650,
+    TOP = 340,
+    RH = 104,
+    STEP = (X1 - X0) / (m - 1);
+  const yOf = (r) => TOP + (r - 1) * RH;
+  const xOf = (j) => X0 + j * STEP;
+  dHead(s, o.title, o.sub);
+  const ranks = Math.max(...items.map((it) => Math.max(...it[1])));
+  for (let r = 1; r <= ranks; r++) {
+    dLine(s.svg, X0 - 40, yOf(r), X1 + 10, yOf(r), { stroke: GRIDC, width: 1.5 });
+    dText(s.svg, String(r), X0 - 66, yOf(r) + 9, { size: 24, weight: 700, anchor: 'end', fill: MUTE });
+  }
+  (o.xLabels || []).forEach((t, j) => {
+    dText(s.svg, t, xOf(j), TOP + ranks * RH + 52, { size: 22, anchor: 'middle', fill: MUTE });
+  });
+  const hero = items.reduce((b, it, i) => (it[1][m - 1] === 1 ? i : b), 0);
+  const lines = items.map((it, i) => {
+    const ln = svg('polyline', s.svg, {
+      points: '',
+      fill: 'none',
+      stroke: i === hero ? ACC : INK,
+      'stroke-width': i === hero ? 6 : 3,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    });
+    const dot = svg('circle', s.svg, { cx: xOf(0), cy: yOf(it[1][0]), r: 0, fill: i === hero ? ACC : INK });
+    const name = dText(s.svg, it[0], 0, 0, { size: 24, weight: 700, fill: i === hero ? ACC : MUTE });
+    return { it, i, ln, dot, name };
+  });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const p = clamp((lt - 0.2) / 2.1) * (m - 1);
+      const k = Math.min(m - 2, Math.floor(p));
+      const f = E.inOutCubic(clamp(p - k));
+      lines.forEach((L) => {
+        const r = L.it[1];
+        const pts = [];
+        for (let j = 0; j <= k; j++) pts.push(xOf(j).toFixed(1) + ',' + yOf(r[j]).toFixed(1));
+        pts.push(xOf(p).toFixed(1) + ',' + yOf(lerp(r[k], r[k + 1], f)).toFixed(1));
+        sa(L.ln, 'points', pts.join(' '));
+        sa(L.dot, 'cx', xOf(p).toFixed(1));
+        sa(L.dot, 'cy', yOf(lerp(r[k], r[k + 1], f)).toFixed(1));
+        sa(L.dot, 'r', (9 * tw(lt, 0.2, 0.5)).toFixed(2));
+        sa(L.name, 'x', (X1 + 26).toFixed(1));
+        sa(L.name, 'y', (yOf(r[m - 1]) + 9).toFixed(1));
+        sa(L.name, 'opacity', tw(lt, 2.35, 2.6).toFixed(3));
+        L.name.textContent = L.it[0];
+      });
+    },
+  };
+}
+
+// ---------- 12. stacked area: what the total is made of ----------
+function dStackedArea(s, o) {
+  const series = o.series,
+    m = series[0][1].length,
+    X0 = 380,
+    X1 = 1700,
+    Y0 = 860,
+    TOP = 320,
+    STEP = (X1 - X0) / (m - 1);
+  const totals = series.map((sr) => sr[1].reduce((a, b) => a + b, 0));
+  const stack = [];
+  for (let j = 0; j < m; j++) stack.push(series.reduce((a, sr) => a + sr[1][j], 0));
+  const max = o.yMax || Math.max(...stack) * 1.12;
+  const xOf = (j) => X0 + j * STEP;
+  const yOf = (v) => Y0 - (v / max) * (Y0 - TOP);
+  const lead = totals.reduce((b, v, i) => (v > totals[b] ? i : b), 0);
+  dHead(s, o.title, o.sub);
+  for (let g = 0; g <= 4; g++) {
+    const y = lerp(TOP, Y0, g / 4);
+    dLine(s.svg, X0, y, X1, y, { stroke: GRIDC, width: 1.5 });
+  }
+  (o.xLabels || []).forEach((t, j) => {
+    dText(s.svg, t, xOf(j), Y0 + 42, { size: 22, anchor: 'middle', fill: MUTE });
+  });
+  const uid = s.uid;
+  const defs = svg('defs', s.svg);
+  const cp = svg('clipPath', defs, { id: 'dclipS' + uid });
+  const cr = svg('rect', cp, { x: X0 - 10, y: TOP - 60, width: 0, height: Y0 - TOP + 120 });
+  const g = svg('g', s.svg, { 'clip-path': 'url(#dclipS' + uid + ')' });
+  const shades = ['rgba(11,15,20,0.85)', 'rgba(11,15,20,0.55)', 'rgba(11,15,20,0.34)', 'rgba(11,15,20,0.2)'];
+  let cum = new Array(m).fill(0);
+  const bands = series.map((sr, i) => {
+    const lower = cum.slice();
+    for (let j = 0; j < m; j++) cum[j] += sr[1][j];
+    const upper = cum.slice();
+    let d = 'M' + xOf(0).toFixed(1) + ',' + yOf(upper[0]).toFixed(1);
+    for (let j = 1; j < m; j++) d += ' L' + xOf(j).toFixed(1) + ',' + yOf(upper[j]).toFixed(1);
+    for (let j = m - 1; j >= 0; j--) d += ' L' + xOf(j).toFixed(1) + ',' + yOf(lower[j]).toFixed(1);
+    d += ' Z';
+    const path = svg('path', g, { d: d, fill: i === lead ? ACC : shades[i % shades.length], stroke: C.paper, 'stroke-width': 2 });
+    return { sr, i, path, total: totals[i] };
+  });
+  const legend = series.map((sr, i) => {
+    const x = X0 + i * 300;
+    svg('rect', s.svg, {
+      x: x,
+      y: 268,
+      width: 22,
+      height: 22,
+      rx: 4,
+      fill: i === lead ? ACC : shades[i % shades.length],
+    });
+    const t = dText(s.svg, sr[0], x + 34, 287, { size: 24, fill: i === lead ? INK : MUTE, weight: 700 });
+    return t;
+  });
+  const total = dText(s.svg, '', X1 + 26, yOf(stack[m - 1]) + 10, {
+    family: 'Archivo',
+    size: 34,
+    weight: 800,
+    fill: INK,
+  });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const u = tw(lt, 0.25, 2.2, E.inOutCubic);
+      const w = (X1 - X0) * u + 10;
+      sa(cr, 'width', w.toFixed(1));
+      legend.forEach((l, i) => sa(l, 'opacity', tw(lt, 0.2 + i * 0.08, 0.5 + i * 0.08).toFixed(3)));
+      sa(total, 'opacity', tw(lt, 2.1, 2.45).toFixed(3));
+      total.textContent = Math.round(stack[m - 1] * u) + (o.unit || '');
+    },
+  };
+}
+
+const DATA = {
+  barRace: dBarRace,
+  slopePair: dSlopePair,
+  waffle: dWaffle,
+  axisShock: dAxisShock,
+  dotSwarm: dDotSwarm,
+  sliderScrub: dSliderScrub,
+  groupedBars: dGroupedBars,
+  multiLine: dMultiLine,
+  dumbbell: dDumbbell,
+  diverging: dDiverging,
+  bumpChart: dBumpChart,
+  stackedArea: dStackedArea,
+};
+
+// Data: a chart clip. The ground is the light ground of the palette board, the marks are the dark
+// subject colour, and the accent marks exactly one thing: the leader, the rising line, the last cell.
+export class Data extends Scene {
+  build() {
+    const f = this.f,
+      o = this.o,
+      r = this.root;
+    this.uid = ++DATA_UID;
+    // the master cuts the clips on rounded frame numbers, so a scene can start a fraction of a frame
+    // after the cut. Coming in this early keeps the light ground on the first frame of every clip.
+    this.pre = o.pre ?? 0.03;
+    f.ground(this.t0 - this.pre, this.t1, C.paper);
+    f.light(this.t0 - this.pre, this.t1);
+    this.svg = svg('svg', r, {
+      class: 'full abs',
+      viewBox: '0 0 1920 1080',
+      style: 'overflow:visible',
+    });
+    // the ground plate is oversized, so a camera push never shows the dark stage behind it
+    svg('rect', this.svg, { x: -460, y: -460, width: 2840, height: 2000, fill: C.paper });
+    const fn = DATA[o.style || 'barRace'] || DATA.barRace;
+    this.d = fn(this, o);
+  }
+  update(t) {
+    this.d.update(t);
+  }
+  cam(t) {
+    const c = this.o.cam || {};
+    const u = clamp((t - this.t0) / Math.max(0.001, this.t1 - this.t0));
+    return { s: lerp(c.from ?? 1, c.to ?? 1.02, E.inOutCubic(u)), r: c.roll ?? 0 };
   }
 }

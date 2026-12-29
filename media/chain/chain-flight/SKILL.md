@@ -14,7 +14,7 @@ solgrid.ai 动效短片《技能到影片》：Chain 块的三节点链路，108
 
 ## 这段是什么
 
-三个词相隔 2000 px 处在同一个世界里，相机骑着彗星从技能飞到 agent，再飞到成片。
+三个词相隔 2000 px 处在同一个世界里，相机骑着彗星从技能飞到 agent，再飞到成片。三个数字（源码的字符数、行数、片子秒数）是**定格值**，写死在 `frozen.py` 里，不再随影片长度变化。
 
 ## 实现（这一段就是 `spec.js`）
 
@@ -25,9 +25,9 @@ solgrid.ai 动效短片《技能到影片》：Chain 块的三节点链路，108
       5,
 {
         nodes: [
-          ["SKILL", "SKILL.md {chars} chars"],
-          ["AGENT", "film.js {lines} lines"],
-          ["FILM.", "4K 60 FPS {seconds} S"],
+          ["SKILL", "SKILL.md 229,747 chars"],
+          ["AGENT", "film.js 8,669 lines"],
+          ["FILM.", "4K 60 FPS 164 S"],
         ],
       },
     ],
@@ -37,7 +37,7 @@ solgrid.ai 动效短片《技能到影片》：Chain 块的三节点链路，108
 
 | 参数 | 当前值 |
 |---|---|
-| `nodes` | `[ ["SKILL", "SKILL.md {chars} chars"], ["AGENT…` | |
+| `nodes` | `[ ["SKILL", "SKILL.md 229,747 chars"], ["AGENT…` |
 
 > 参数含义见 `references/blocks.md` 的对应块小节。
 
@@ -56,4 +56,4 @@ FILM_ANGLE=vulkan python3 scripts/render.py . --res 1080 --workers 3 --out out/c
 
 ---
 
-*母版：`clips/master/` - 全部 67 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*
+*母版：`clips/master/` - 全部 79 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*

@@ -29,9 +29,9 @@ export default {
       5,
 {
         nodes: [
-          ["SKILL", "SKILL.md {chars} chars"],
-          ["AGENT", "film.js {lines} lines"],
-          ["FILM.", "4K 60 FPS {seconds} S"],
+          ["SKILL", "SKILL.md 229,747 chars"],
+          ["AGENT", "film.js 8,669 lines"],
+          ["FILM.", "4K 60 FPS 164 S"],
         ],
       },
     ],

@@ -39,7 +39,7 @@ solgrid.ai 动效短片《NO 待办》：Strike 块的否定演示（时间线�
 
 | 参数 | 当前值 |
 |---|---|
-| `items` | `[ { at: 0.2, word: "WAITING.", ui: { type: "ti…` | |
+| `items` | `[ { at: 0.2, word: "WAITING.", ui: { type: "ti…` |
 
 > 参数含义见 `references/blocks.md` 的对应块小节。
 
@@ -58,4 +58,4 @@ FILM_ANGLE=vulkan python3 scripts/render.py . --res 1080 --workers 3 --out out/s
 
 ---
 
-*母版：`clips/master/` - 全部 67 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*
+*母版：`clips/master/` - 全部 79 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*

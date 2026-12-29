@@ -30,7 +30,7 @@ export default {
 {
         title: "film / film.js",
         counters: [
-          ["{frames}", "FRAMES"],
+          ["3,925", "FRAMES"],
         ],
       },
     ],

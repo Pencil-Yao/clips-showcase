@@ -39,8 +39,8 @@ solgrid.ai 动效短片《倒数三二一》：3、2、1 逐拍落下，0 落下
 
 | 参数 | 当前值 |
 |---|---|
-| `burst` | `{ at: 2.55, explode: 0.16, color: "accent", du…` | |
-| `shots` | `[ { at: 0.3, style: "cut", text: "3", size: 20…` | |
+| `burst` | `{ at: 2.55, explode: 0.16, color: "accent", du…` |
+| `shots` | `[ { at: 0.3, style: "cut", text: "3", size: 20…` |
 
 > 参数含义见 `references/blocks.md` 的对应块小节。
 
@@ -59,4 +59,4 @@ FILM_ANGLE=vulkan python3 scripts/render.py . --res 1080 --workers 3 --out out/c
 
 ---
 
-*母版：`clips/master/` - 全部 67 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*
+*母版：`clips/master/` - 全部 79 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*

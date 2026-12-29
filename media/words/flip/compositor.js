@@ -40,7 +40,7 @@ export class Film {
     this.sfx = new FX(this.stage, dsf, 'sfxc');
     this.flashEl = el('div', this.stage, 'flash');
     this.invEl = el('div', this.stage, 'inv');
-    el('div', this.stage, 'vig');
+    this.vigEl = el('div', this.stage, 'vig');
     this.overlay = el('div', this.stage, 'overlay');
     for (const k of [
       'comets',
@@ -215,6 +215,8 @@ export class Film {
     const g = this.groundAt(t);
     const light = (g && this.LIGHT.has(g)) || this.lights.some(([a, b]) => t >= a && t < b);
     set(this.groundEl, 'background', g || 'transparent');
+    // the vignette darkens the edges of the dark ground; on a light ground it only muddies them
+    set(this.vigEl, 'opacity', light ? '0.18' : '1');
     for (const s of this.scenes) {
       const on = t >= s.t0 - s.pre && t < s.t1 + s.post;
       vis(s.root, on);

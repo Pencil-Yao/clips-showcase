@@ -20,6 +20,16 @@ export interface ClipMeta {
   specBlock: string
 }
 
+export interface CategoryMeta {
+  id: string
+  title: string
+  name: string
+  blurb: string
+  count: number
+  frames: number
+  blocks: string[]
+}
+
 export interface BlockMeta {
   id: string
   title: string

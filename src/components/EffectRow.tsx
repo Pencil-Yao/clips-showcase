@@ -10,9 +10,10 @@ interface Props {
   index: number
   paused: boolean
   highlighted: boolean
+  blockHref?: string
 }
 
-export default function EffectRow({ clip, index, paused, highlighted }: Props) {
+export default function EffectRow({ clip, index, paused, highlighted, blockHref }: Props) {
   const [live, setLive] = useState(false)
   const rowRef = useRef<HTMLElement>(null)
 
@@ -31,7 +32,7 @@ export default function EffectRow({ clip, index, paused, highlighted }: Props) {
         <div className="row-meta">
           <div className="row-index">
             <span>{String(index + 1).padStart(2, '0')}</span>
-            <a className={`chip chip-${clip.blockDir}`} href={`#cat-${clip.blockDir}`}>
+            <a className={`chip chip-${clip.blockDir}`} href={blockHref ?? `#cat-${clip.blockDir}`}>
               {clip.block}
             </a>
           </div>

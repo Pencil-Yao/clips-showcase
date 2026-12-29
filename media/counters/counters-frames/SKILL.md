@@ -14,7 +14,7 @@ solgrid.ai 动效短片《帧数滚轮》：Counters 块的单计数器版本，
 
 ## 这段是什么
 
-只保留帧数一个滚轮，末位数字定格约 0.5 s。`{frames}` 是真实数据，由引擎从这部影片自己统计——单独渲染这一段时它显示的是这一段自己的帧数（43），母版里显示的是整片帧数（3547）。
+只保留帧数一个滚轮，末位数字定格约 0.5 s。`3,925` 是**定格值**：母版定格时的整片帧数，写死在 `frozen.py` 里，之后库里再加内容也不会再变。
 
 ## 实现（这一段就是 `spec.js`）
 
@@ -26,7 +26,7 @@ solgrid.ai 动效短片《帧数滚轮》：Counters 块的单计数器版本，
 {
         title: "film / film.js",
         counters: [
-          ["{frames}", "FRAMES"],
+          ["3,925", "FRAMES"],
         ],
       },
     ],
@@ -36,8 +36,8 @@ solgrid.ai 动效短片《帧数滚轮》：Counters 块的单计数器版本，
 
 | 参数 | 当前值 |
 |---|---|
-| `title` | `"film / film.js",` | |
-| `counters` | `[ ["{frames}", "FRAMES"], ],` | |
+| `title` | `"film / film.js",` |
+| `counters` | `[ ["3,925", "FRAMES"], ],` |
 
 > 参数含义见 `references/blocks.md` 的对应块小节。
 
@@ -56,4 +56,4 @@ FILM_ANGLE=vulkan python3 scripts/render.py . --res 1080 --workers 3 --out out/c
 
 ---
 
-*母版：`clips/master/` - 全部 67 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*
+*母版：`clips/master/` - 全部 79 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*

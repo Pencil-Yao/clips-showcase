@@ -57,19 +57,19 @@ solgrid.ai 动效短片《标记闪烁》：Logo 块的定时脉冲与扫光，1
 
 | 参数 | 当前值 |
 |---|---|
-| `mark` | `["l7", "l6", "l5", "l4", "l7", "l0", "l1", "l2…` | |
-| `word` | `["s0", "s1", "s2", "s3", "s4", "s5", "s6"],` | |
-| `reveal` | `[ ["l7", 0.5, "rise", 0.35], ["l6", 0.875, "ri…` | |
-| `blink` | `{ ids: ["l1", "l2", "l3"], from: 3.25, every: …` | |
-| `hitAt` | `0.125,` | |
-| `wordAt` | `4,` | |
-| `wordDur` | `0.65,` | |
-| `taglineAt` | `5.75,` | |
-| `smallAt` | `6.25,` | |
-| `sheenAt` | `6.5,` | |
-| `sheenDur` | `0.8,` | |
-| `tagline` | `[ ["Make Any ", [242, 241, 234]], ["Design Pos…` | |
-| `small` | `"MADE WITH DeepSeek Flash V4",` | |
+| `mark` | `["l7", "l6", "l5", "l4", "l7", "l0", "l1", "l2…` |
+| `word` | `["s0", "s1", "s2", "s3", "s4", "s5", "s6"],` |
+| `reveal` | `[ ["l7", 0.5, "rise", 0.35], ["l6", 0.875, "ri…` |
+| `blink` | `{ ids: ["l1", "l2", "l3"], from: 3.25, every: …` |
+| `hitAt` | `0.125,` |
+| `wordAt` | `4,` |
+| `wordDur` | `0.65,` |
+| `taglineAt` | `5.75,` |
+| `smallAt` | `6.25,` |
+| `sheenAt` | `6.5,` |
+| `sheenDur` | `0.8,` |
+| `tagline` | `[ ["Make Any ", [242, 241, 234]], ["Design Pos…` |
+| `small` | `"MADE WITH DeepSeek Flash V4",` |
 
 > 参数含义见 `references/blocks.md` 的对应块小节。
 
@@ -88,4 +88,4 @@ FILM_ANGLE=vulkan python3 scripts/render.py . --res 1080 --workers 3 --out out/l
 
 ---
 
-*母版：`clips/master/` - 全部 67 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*
+*母版：`clips/master/` - 全部 79 幕的整片 spec、整片成片 `out/video_1080_full.mp4`、切分与出图脚本。*
