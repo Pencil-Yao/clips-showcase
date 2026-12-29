@@ -6714,6 +6714,1610 @@ function dStackedArea(s, o) {
   };
 }
 
+// ---------- Data: the array itself, before and after ----------
+// The second kind of comparison in this chapter: not a chart of numbers but the array they live in.
+// Every clip runs one array operation - sort, filter, map, dedupe, slice, group - with the source
+// array on top, the result underneath, and the elements travelling from one to the other.
+const CELL_FILL = '#FFFFFF';
+const CELL_LINE = 'rgba(11,15,20,0.32)';
+const CELL_DIM = '#E5E9F3';
+
+// a cell of an array: one value, one label under it
+function aCell(parent, w, h, o = {}) {
+  const g = svg('g', parent, {});
+  const r = svg('rect', g, {
+    x: 0, y: 0, width: w, height: h, rx: 12,
+    fill: o.fill || CELL_FILL,
+    stroke: o.stroke || CELL_LINE,
+    'stroke-width': 2,
+  });
+  const v = svg('text', g, {
+    x: w / 2, y: h / 2 + (o.sub ? 4 : 12),
+    'font-family': 'Archivo', 'font-size': o.size || 36, 'font-weight': 800,
+    fill: o.color || INK, 'text-anchor': 'middle',
+  });
+  v.textContent = String(o.value);
+  const sub = svg('text', g, {
+    x: w / 2, y: h - 15,
+    'font-family': 'JBM', 'font-size': 18, 'font-weight': 500,
+    fill: o.subColor || MUTE, 'text-anchor': 'middle',
+  });
+  sub.textContent = o.sub || '';
+  return { g, r, v, sub };
+}
+
+// the two rows: the source array on top, the result underneath
+function aBoard(s, o) {
+  const X0 = 132, X1 = 1788, gap = 16;
+  const n = o.items.length;
+  const w = Math.floor((X1 - X0 - gap * (n - 1)) / n);
+  const RA = 356, RB = 668, H = 104;
+  dHead(s, o.title, o.sub);
+  dText(s.svg, o.left || '原数组', X0, RA - 30, { size: 24, weight: 700, fill: MUTE });
+  dText(s.svg, o.right || '结果', X0, RB - 30, { size: 24, weight: 700, fill: INK });
+  const xOf = (i) => X0 + i * (w + gap);
+  // the source row stays on the page as an outline, so the before and the after can be read together
+  const ghosts = o.items.map((_, i) => svg('rect', s.svg, {
+    x: xOf(i), y: RA, width: w, height: H, rx: 12,
+    fill: 'none', stroke: 'rgba(11,15,20,0.16)', 'stroke-width': 1.5, 'stroke-dasharray': '6 8',
+  }));
+  return { X0, X1, gap, n, w, H, RA, RB, xOf, ghosts };
+}
+
+// a chip in the band between the two rows: the rule the operation runs under
+function aChip(s, cx, cy, text, o = {}) {
+  const g = svg('g', s.svg, {});
+  sa(g, 'transform', 'translate(' + cx + ',' + cy + ')');
+  const t = svg('text', g, {
+    x: 0, y: 0,
+    'font-family': o.family || 'Archivo', 'font-size': o.size || 26, 'font-weight': 700,
+    fill: o.color || INK, 'text-anchor': 'middle',
+  });
+  t.textContent = text;
+  const w = t.getComputedTextLength() + 54, h = o.h || 52;
+  const r = svg('rect', g, {
+    x: -w / 2, y: -h / 2, width: w, height: h, rx: h / 2,
+    fill: o.bg || ACC, stroke: o.stroke || 'none', 'stroke-width': 1.5,
+  });
+  g.insertBefore(r, t);
+  return { g, t, r };
+}
+
+// a travel path between two cells: straight, but lifted off the ground
+function arcPos(x0, y0, x1, y1, u, lift) {
+  const dx = x1 - x0, dy = y1 - y0;
+  const len = Math.hypot(dx, dy) || 1;
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  const cx = mx - (dy / len) * lift, cy = my + (dx / len) * lift;
+  const iu = 1 - u;
+  return [
+    iu * iu * x0 + 2 * iu * u * cx + u * u * x1,
+    iu * iu * y0 + 2 * iu * u * cy + u * u * y1,
+  ];
+}
+
+// ---------- array sort: the elements find their place ----------
+function dArraySort(s, o) {
+  const b = aBoard(s, o);
+  const items = o.items, n = items.length;
+  const order = items.map((_, i) => i).sort((p, q) => items[p][1] - items[q][1]);
+  const pos = new Array(n);
+  order.forEach((src, k) => { pos[src] = k; });
+  const hero = order[n - 1];
+  const cells = items.map((it, i) => aCell(s.svg, b.w, b.H, {
+    value: it[1], sub: it[0],
+    fill: i === hero ? ACC : CELL_FILL,
+    stroke: i === hero ? 'rgba(11,15,20,0.28)' : CELL_LINE,
+    subColor: i === hero ? 'rgba(11,15,20,0.6)' : MUTE,
+  }));
+  const slots = items.map((_, i) => svg('rect', s.svg, {
+    x: b.xOf(i), y: b.RB, width: b.w, height: b.H, rx: 12,
+    fill: 'none', stroke: 'rgba(11,15,20,0.26)', 'stroke-width': 1.5, 'stroke-dasharray': '7 9',
+  }));
+  const note = dText(s.svg, '', b.X0, 902, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      cells.forEach((c, i) => {
+        const st = 0.95 + i * 0.08;
+        const u = tw(lt, st, st + 0.9, E.inOutCubic);
+        const p = arcPos(b.xOf(i), b.RA, b.xOf(pos[i]), b.RB, u, 130);
+        sa(c.g, 'transform', 'translate(' + p[0].toFixed(1) + ',' + p[1].toFixed(1) + ')');
+        sa(c.g, 'opacity', tw(lt, 0.05 + i * 0.05, 0.4 + i * 0.05).toFixed(3));
+      });
+      slots.forEach((r) => sa(r, 'opacity', (0.6 * (1 - tw(lt, 0.95, 1.4))).toFixed(3)));
+      sa(note, 'opacity', tw(lt, 2.15, 2.5).toFixed(3));
+      note.textContent = n + ' 项 · 升序 · 最大值 ' + items[hero][1] + ' 归位';
+    },
+  };
+}
+
+// ---------- array group: the elements fall into their buckets ----------
+function dArrayGroup(s, o) {
+  const items = o.items, n = items.length;
+  const groups = [];
+  items.forEach((it) => { if (!groups.includes(it[1])) groups.push(it[1]); });
+  const X0 = 132, X1 = 1788, gap = 40;
+  const bw = Math.floor((X1 - X0 - gap * (groups.length - 1)) / groups.length);
+  const RA = 340, RB = 596, H = 76;
+  const cw = Math.floor((X1 - X0 - 16 * (n - 1)) / n);
+  const xOf = (i) => X0 + i * (cw + 16);
+  const TW = 244, TH = 46;   // the card it becomes once it is in its bucket
+  dHead(s, o.title, o.sub);
+  dText(s.svg, o.left || '原数组', X0, RA - 26, { size: 24, weight: 700, fill: MUTE });
+  const counts = groups.map((g) => items.filter((it) => it[1] === g).length);
+  const hero = counts.indexOf(Math.max(...counts));
+  const slots = [];
+  groups.forEach((g, gi) => {
+    const bx = X0 + gi * (bw + gap);
+    svg('rect', s.svg, {
+      x: bx, y: RB, width: bw, height: 296, rx: 18,
+      fill: 'rgba(11,15,20,0.045)',
+      stroke: gi === hero ? ACC : 'rgba(11,15,20,0.24)',
+      'stroke-width': gi === hero ? 3 : 1.5,
+    });
+    dText(s.svg, g, bx + 26, RB + 50, { family: 'Archivo', size: 32, weight: 800, fill: gi === hero ? INK : MUTE });
+    dText(s.svg, counts[gi] + ' 项', bx + bw - 26, RB + 50, { size: 22, weight: 700, fill: MUTE, anchor: 'end' });
+  });
+  items.forEach((it, i) => {
+    const gi = groups.indexOf(it[1]);
+    const j = items.slice(0, i).filter((x) => x[1] === it[1]).length;
+    const bx = X0 + gi * (bw + gap);
+    slots.push({ x: bx + (bw - TW) / 2, y: RB + 92 + j * 60, w: TW, gi: gi, j: j });
+  });
+  items.forEach((_, i) => svg('rect', s.svg, {
+    x: xOf(i), y: RA, width: cw, height: H, rx: 12,
+    fill: 'none', stroke: 'rgba(11,15,20,0.16)', 'stroke-width': 1.5, 'stroke-dasharray': '6 8',
+  }));
+  const cells = items.map((it) => aCell(s.svg, cw, H, {
+    value: it[0], sub: it[1], size: 28, fill: CELL_FILL,
+  }));
+  const note = dText(s.svg, '', X0, 966, { size: 25, weight: 600, fill: MUTE });
+  const chip = aChip(s, 960, 496, o.ruleText || '按区域分组', {
+    bg: CELL_FILL, color: INK, stroke: 'rgba(11,15,20,0.28)',
+  });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      sa(chip.g, 'opacity', tw(lt, 0.45, 0.75).toFixed(3));
+      cells.forEach((c, i) => {
+        const st = 0.8 + i * 0.09;
+        const u = tw(lt, st, st + 1.0, E.inOutCubic);
+        const sl = slots[i];
+        const p = arcPos(xOf(i), RA, sl.x, sl.y, u, 150);
+        sa(c.g, 'transform', 'translate(' + p[0].toFixed(1) + ',' + p[1].toFixed(1) + ')');
+        sa(c.g, 'opacity', tw(lt, 0.05 + i * 0.05, 0.4 + i * 0.05).toFixed(3));
+        // the group tag has said its piece once the element is in its bucket
+        sa(c.sub, 'opacity', (1 - tw(lt, st + 0.55, st + 0.95)).toFixed(3));
+        const ww = cw + (TW - cw) * u, hh = H + (TH - H) * u;
+        sa(c.r, 'width', ww.toFixed(1));
+        sa(c.r, 'height', hh.toFixed(1));
+        sa(c.v, 'x', (ww / 2).toFixed(1));
+        sa(c.v, 'y', (hh / 2 + 4).toFixed(1));
+        sa(c.v, 'font-size', (28 - 6 * u).toFixed(1));
+        sa(c.sub, 'x', (ww / 2).toFixed(1));
+        sa(c.sub, 'y', (hh - 12).toFixed(1));
+      });
+      sa(note, 'opacity', tw(lt, 2.2, 2.55).toFixed(3));
+      note.textContent = n + ' 项 · 分成 ' + groups.length + ' 组 · 最大的一组 ' + counts[hero] + ' 项';
+    },
+  };
+}
+
+// ---------- Data: instruments that read a number ----------
+// A third kind of comparison: not a chart of numbers but the instrument that reads them.
+// Every clip runs one reading - a trace that writes itself, a needle that self-tests, a tape
+// that scrolls behind a fixed pointer, a list that brakes, an axis that travels.
+const RING = 'rgba(11,15,20,0.16)';
+const HAIR = 'rgba(11,15,20,0.10)';
+const CARD = '#FFFFFF';
+
+// a dial: d in [0,270] from the lower-left, running clockwise
+const gPolar = (cx, cy, r, a) => [cx + r * Math.cos((a * Math.PI) / 180), cy + r * Math.sin((a * Math.PI) / 180)];
+const gArc = (cx, cy, r, d0, d1) => {
+  const [x0, y0] = gPolar(cx, cy, r, 135 + d0);
+  const [x1, y1] = gPolar(cx, cy, r, 135 + Math.max(d0 + 0.01, d1));
+  return 'M ' + x0.toFixed(2) + ' ' + y0.toFixed(2) + ' A ' + r + ' ' + r + ' 0 ' + (d1 - d0 > 180 ? 1 : 0) + ' 1 ' + x1.toFixed(2) + ' ' + y1.toFixed(2);
+};
+const pathOf = (pts) => pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+const fmtN = (n) => Math.round(n).toLocaleString('en-US');
+// a needle falling back to its value with one visible overshoot
+const settle = (u, from, to, k, damp) => {
+  if (u <= 0) return from;
+  if (u >= 1) return to;
+  const d = damp * k;
+  return to + (from - to) * Math.exp(-d * u) * Math.cos(Math.sqrt(Math.max(0.01, k * k - d * d)) * u);
+};
+
+// ---------- 13. oscilloscope: the trace writes itself, then brakes ----------
+function dOscilloscope(s, o) {
+  const X0 = 132, X1 = 1788, Y0 = 330, Y1 = 770;
+  const HEAD = X0 + (X1 - X0) * 0.86;
+  const PH = Y1 - Y0;
+  dHead(s, o.title, o.sub);
+  const grid = [];
+  for (let i = 0; i <= 10; i++) {
+    const x = X0 + ((X1 - X0) * i) / 10;
+    grid.push(dLine(s.svg, x, Y0, x, Y1, { stroke: HAIR, width: 1 }));
+  }
+  for (let i = 0; i <= 5; i++) {
+    const y = Y0 + (PH * i) / 5;
+    grid.push(dLine(s.svg, X0, y, X1, y, { stroke: i === 2 ? RING : HAIR, width: i === 2 ? 1.5 : 1 }));
+  }
+  const SPEED = 300;
+  const S0 = SPEED * 1.0, SW = 300, SC = S0 + SW * 0.5;
+  const gauss = (x, c, w) => Math.exp(-Math.pow((x - c) / w, 2));
+  const wave = (x) =>
+    0.34 * Math.sin(x * 0.016) + 0.27 * Math.sin(x * 0.041 + 1.7) +
+    0.18 * Math.sin(x * 0.0095 + 4.2) + 0.11 * Math.sin(x * 0.073 + 2.3);
+  const bump = (x) => 2.2 * gauss(x, SC, 44) + 0.45 * gauss(x, SC - 100, 30) + 0.6 * gauss(x, SC + 80, 34);
+  const signal = (x) => wave(x) * (1 + 0.6 * gauss(x, SC, SW * 0.45)) + bump(x);
+  const MINV = 0, MAXV = 4200;
+  const valOf = (x) => 1800 + signal(x) * 540;
+  const yOf = (x) => Y1 - ((valOf(x) - MINV) / (MAXV - MINV)) * PH;
+  const BRAKE0 = 2.05, BRAKE1 = 2.4;
+  const worldAt = (t) => {
+    if (t <= BRAKE0) return SPEED * t;
+    const u = clamp((t - BRAKE0) / (BRAKE1 - BRAKE0));
+    return SPEED * BRAKE0 + SPEED * (BRAKE1 - BRAKE0) * 0.75 * (1 - Math.pow(1 - u, 3));
+  };
+  const trace = svg('path', s.svg, { fill: 'none', stroke: INK, 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+  const spike = svg('path', s.svg, { fill: 'none', stroke: ACC, 'stroke-width': 4.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+  const headLine = dLine(s.svg, HEAD, Y0, HEAD, Y1, { stroke: 'rgba(11,15,20,0.26)', width: 1.5 });
+  const headDot = svg('circle', s.svg, { cx: HEAD, cy: Y1 - PH / 2, r: 6, fill: INK });
+  const headRing = svg('circle', s.svg, { cx: HEAD, cy: Y1 - PH / 2, r: 13, fill: 'none', stroke: 'rgba(11,15,20,0.32)', 'stroke-width': 1.5 });
+  const ref = dLine(s.svg, HEAD - 300, Y1 - PH / 2, HEAD, Y1 - PH / 2, { stroke: 'rgba(11,15,20,0.16)', width: 1 });
+  const peakLine = dLine(s.svg, HEAD, Y1, HEAD, Y1, { stroke: ACC, width: 1.5 });
+  const peakTag = dText(s.svg, '', HEAD, Y0 - 14, { size: 22, weight: 700, fill: INK, anchor: 'middle' });
+  const big = dText(s.svg, '', X1, 300, { family: 'Archivo', size: 82, weight: 800, fill: INK, anchor: 'end' });
+  const cap = dText(s.svg, '实时吞吐', X1, 236, { size: 22, weight: 600, fill: MUTE, anchor: 'end' });
+  const unit = dText(s.svg, o.unit || ' fps', X1, 344, { size: 24, weight: 600, fill: MUTE, anchor: 'end' });
+  const live = dText(s.svg, '', X0, 300, { family: 'JBM', size: 24, weight: 700, fill: MUTE });
+  const liveDot = svg('circle', s.svg, { cx: X0 - 18, cy: 290, r: 6, fill: ACC });
+  const r1 = dText(s.svg, '', X0, 836, { family: 'JBM', size: 22, weight: 500, fill: MUTE });
+  const r2 = dText(s.svg, '', X0 + 300, 836, { family: 'JBM', size: 22, weight: 500, fill: MUTE });
+  const note = dText(s.svg, '', X0, 902, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const T = worldAt(lt);
+      const pts = [], hot = [];
+      for (let px = 0; px <= HEAD; px += 6) {
+        const wx = T - (HEAD - px);
+        const p = [px, yOf(wx)];
+        pts.push(p);
+        if (wx >= S0 && wx <= S0 + SW) hot.push(p);
+      }
+      sa(trace, 'd', pathOf(pts));
+      sa(spike, 'd', hot.length > 1 ? pathOf(hot) : '');
+      const on = tw(lt, 0, 0.25, E.outCubic);
+      grid.forEach((g) => sa(g, 'opacity', on.toFixed(3)));
+      sa(trace, 'opacity', tw(lt, 0.08, 0.3).toFixed(3));
+      sa(spike, 'opacity', tw(lt, 0.08, 0.3).toFixed(3));
+      const hy = yOf(T);
+      sa(headDot, 'cy', hy.toFixed(1));
+      sa(headRing, 'cy', hy.toFixed(1));
+      sa(headLine, 'y2', hy.toFixed(1));
+      sa(ref, 'y1', hy.toFixed(1));
+      sa(ref, 'y2', hy.toFixed(1));
+      const v = valOf(T);
+      big.textContent = fmtN(v);
+      const k = clamp(Math.abs(bump(T)) / 2.2);
+      sa(big, 'fill', k > 0.04 ? ACC : INK);
+      const paused = lt > BRAKE0;
+      live.textContent = paused ? 'PAUSED' : 'LIVE';
+      sa(liveDot, 'fill', paused ? 'rgba(11,15,20,0.25)' : ACC);
+      sa(liveDot, 'opacity', paused ? '0.5' : (0.45 + 0.55 * (0.5 + 0.5 * Math.cos(lt * 6))).toFixed(3));
+      r1.textContent = 'p99 ' + Math.round(42 + 84 * k + 2 * Math.sin(lt * 6)) + ' ms';
+      r2.textContent = '错误率 ' + (0.02 + 0.12 * k).toFixed(2);
+      // the event tag is pinned to the peak and travels left with the flow
+      const ppx = HEAD - (T - SC);
+      const show = ppx > X0 && ppx < HEAD;
+      peakTag.textContent = '突发尖峰 ×2.2';
+      sa(peakTag, 'x', ppx.toFixed(1));
+      sa(peakTag, 'y', (yOf(SC) - 18).toFixed(1));
+      sa(peakTag, 'opacity', show ? tw(lt, 1.05, 1.3).toFixed(3) : '0');
+      sa(peakLine, 'x1', ppx.toFixed(1));
+      sa(peakLine, 'x2', ppx.toFixed(1));
+      sa(peakLine, 'y1', yOf(SC).toFixed(1));
+      sa(peakLine, 'y2', Y1.toFixed(1));
+      sa(peakLine, 'opacity', show ? (0.5 * tw(lt, 1.05, 1.3)).toFixed(3) : '0');
+      sa(note, 'opacity', tw(lt, 2.3, 2.6).toFixed(3));
+      note.textContent = '写入头匀速前进 2.0 s，随后刹停；尖峰经过时读数与副读数一起跳';
+    },
+  };
+}
+
+// ---------- 14. gauge needle: three dials run a self-test ----------
+function dGaugeNeedle(s, o) {
+  const gs = o.gauges;
+  const n = gs.length;
+  const X0 = 132, X1 = 1788;
+  const cw = (X1 - X0) / n;
+  const CY = 520, R = 168;
+  dHead(s, o.title, o.sub);
+  const dials = gs.map((g, i) => {
+    const cx = X0 + cw * i + cw / 2;
+    svg('path', s.svg, { d: gArc(cx, CY, R, 0, 270), fill: 'none', stroke: 'rgba(11,15,20,0.24)', 'stroke-width': 3 });
+    for (let v = 0; v <= 100; v += 5) {
+      const dd = (v / 100) * 270;
+      const major = v % 25 === 0;
+      const [x1, y1] = gPolar(cx, CY, R - (major ? 20 : 10), 135 + dd);
+      const [x2, y2] = gPolar(cx, CY, R, 135 + dd);
+      dLine(s.svg, x1, y1, x2, y2, { stroke: major ? 'rgba(11,15,20,0.5)' : 'rgba(11,15,20,0.18)', width: major ? 2.5 : 1.2 });
+    }
+    [[0, '0'], [50, '50'], [100, '100']].forEach(([v, lab]) => {
+      const dd = (v / 100) * 270;
+      const [x, y] = gPolar(cx, CY, R + 30, 135 + dd);
+      dText(s.svg, lab, x, y + 8, { family: 'JBM', size: 20, weight: 500, fill: MUTE, anchor: 'middle' });
+    });
+    const lit = svg('path', s.svg, { d: gArc(cx, CY, R - 38, 0, 0.01), fill: 'none', stroke: ACC, 'stroke-width': 5, 'stroke-linecap': 'round', opacity: 0 });
+    const needle = dLine(s.svg, cx, CY, cx, CY - R + 40, { stroke: INK, width: 4, opacity: 0 });
+    const hub = svg('circle', s.svg, { cx: cx, cy: CY, r: 11, fill: INK, opacity: 0 });
+    dText(s.svg, g[0], cx, CY - R - 76, { family: 'Archivo', size: 30, weight: 700, fill: MUTE, anchor: 'middle' });
+    const val = dText(s.svg, '', cx, CY + R + 96, { family: 'Archivo', size: 66, weight: 800, fill: INK, anchor: 'middle', opacity: 0 });
+    const unit = dText(s.svg, o.unit || '%', cx + 54, CY + R + 96, { size: 24, weight: 600, fill: MUTE, opacity: 0 });
+    return { cx: cx, v: g[1], lit: lit, needle: needle, hub: hub, val: val, unit: unit };
+  });
+  const best = gs.reduce((b, g, i) => (g[1] > gs[b][1] ? i : b), 0);
+  const note = dText(s.svg, '', X0, 902, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      dials.forEach((g, i) => {
+        const ig = 0.3 + i * 0.12;
+        const target = (g.v / 100) * 270;
+        let d;
+        if (lt < ig + 0.45) d = 270 * tw(lt, ig, ig + 0.45, E.outCubic);
+        else d = settle(tw(lt, ig + 0.45, ig + 1.2), 270, target, 14, 0.42);
+        const a = 135 + d;
+        const [nx, ny] = gPolar(g.cx, CY, R - 38, a);
+        sa(g.needle, 'x2', nx.toFixed(1));
+        sa(g.needle, 'y2', ny.toFixed(1));
+        sa(g.needle, 'opacity', tw(lt, ig - 0.05, ig + 0.1).toFixed(3));
+        sa(g.hub, 'opacity', tw(lt, ig - 0.05, ig + 0.1).toFixed(3));
+        sa(g.lit, 'd', gArc(g.cx, CY, R - 38, 0, d));
+        const litK = tw(lt, ig, ig + 0.2) * (1 - tw(lt, ig + 1.2, ig + 1.6) * 0.85);
+        sa(g.lit, 'opacity', litK.toFixed(3));
+        const pop = tw(lt, ig + 1.2, ig + 1.55, E.outBack);
+        g.val.textContent = g.v;
+        sa(g.val, 'opacity', pop > 0 ? clamp(pop).toFixed(3) : '0');
+        sa(g.val, 'font-size', (66 * (1 + 0.3 * (1 - clamp(pop)))).toFixed(1));
+        sa(g.unit, 'opacity', pop > 0 ? clamp(pop).toFixed(3) : '0');
+        sa(g.val, 'fill', i === best && lt > ig + 1.6 ? ACC : INK);
+      });
+      sa(note, 'opacity', tw(lt, 2.3, 2.6).toFixed(3));
+      note.textContent = '点火后指针依次甩满全弧，再各自弹回真实值（落过头再回摆一次）';
+    },
+  };
+}
+
+// ---------- 15. gauge tape: the world moves, the pointer does not ----------
+function dGaugeTape(s, o) {
+  const X0 = 132;
+  const TX = 980, TW = 740;
+  const CY = 560, UNIT = 4;
+  const OLD = o.oldLimit, NEWP = o.newLimit;
+  dHead(s, o.title, o.sub);
+  svg('rect', s.svg, { x: TX, y: 0, width: TW, height: 1080, fill: 'rgba(11,15,20,0.045)', stroke: 'rgba(11,15,20,0.12)', 'stroke-width': 1.5 });
+  dLine(s.svg, TX, 0, TX, 1080, { stroke: 'rgba(11,15,20,0.28)', width: 2 });
+  dLine(s.svg, TX + TW, 0, TX + TW, 1080, { stroke: 'rgba(11,15,20,0.28)', width: 2 });
+  const tickG = svg('g', s.svg, {});
+  const oldLine = dLine(s.svg, TX, CY - (OLD - 100) * UNIT, TX + TW, CY - (OLD - 100) * UNIT, { stroke: 'rgba(11,15,20,0.35)', width: 1.5 });
+  const oldTag = dText(s.svg, '旧上限 ' + OLD + 'k', TX - 20, CY - (OLD - 100) * UNIT - 14, { size: 22, weight: 700, fill: MUTE, anchor: 'end' });
+  const newMark = svg('path', s.svg, { d: '', fill: ACC, opacity: 0 });
+  const newTag = dText(s.svg, '新上限 ' + NEWP + 'k', TX + TW - 142, CY, { size: 22, weight: 700, fill: INK, anchor: 'end', opacity: 0 });
+  // the readout window, pinned to the middle of the frame
+  const WX = 320, WW = 600, WH = 210;
+  svg('rect', s.svg, { x: WX, y: CY - WH / 2, width: WW, height: WH, rx: 16, fill: CARD, stroke: 'rgba(11,15,20,0.24)', 'stroke-width': 2.5 });
+  const big = dText(s.svg, '', WX + WW - 40, CY + 34, { family: 'Archivo', size: 104, weight: 800, fill: INK, anchor: 'end' });
+  const unit = dText(s.svg, 'k frames / hour', WX + 40, CY + 22, { family: 'JBM', size: 22, weight: 500, fill: MUTE });
+  const ptr = dLine(s.svg, WX + WW, CY, TX + TW, CY, { stroke: INK, width: 3 });
+  const ptrTip = svg('path', s.svg, { d: 'M ' + (WX + WW) + ' ' + (CY - 9) + ' L ' + (WX + WW - 14) + ' ' + CY + ' L ' + (WX + WW) + ' ' + (CY + 9) + ' Z', fill: INK });
+  const note = dText(s.svg, '', X0, 902, { size: 25, weight: 600, fill: MUTE });
+  // the value over time
+  const valAt = (t) => {
+    if (t <= 0.25) return 60;
+    if (t <= 1.15) return 60 + (122 - 60) * tw(t, 0.25, 1.15, E.inOutCubic);
+    if (t <= 1.35) return 122;
+    if (t <= 1.45) return 122 - 5 * tw(t, 1.35, 1.45, E.inOutCubic);
+    if (t <= 2.15) return 117 + (444 - 117) * (1 - Math.pow(1 - tw(t, 1.45, 2.15), 3.2));
+    if (t <= 2.55) return settle(tw(t, 2.15, 2.55), 444, NEWP, 16, 0.38);
+    return NEWP;
+  };
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const v = valAt(lt);
+      big.textContent = fmtN(v);
+      // the tape: ticks scroll behind the fixed pointer
+      const lo = Math.floor((v - 320) / 10) * 10;
+      const hi = v + 220;
+      let y = 0, x = 0, n = 0;
+      const kids = tickG.childNodes;
+      for (let V = lo; V <= hi; V += 10, n++) {
+        const yy = CY - (V - v) * UNIT;
+        const major = V % 50 === 0;
+        if (!kids[n]) {
+          const g = svg('g', tickG, {});
+          svg('line', g, { x1: TX + TW, y1: 0, x2: TX + TW, y2: 0, stroke: major ? 'rgba(11,15,20,0.5)' : 'rgba(11,15,20,0.2)', 'stroke-width': major ? 2.5 : 1.2 });
+          svg('text', g, { x: TX + TW - 170, y: 0, 'font-family': 'JBM', 'font-size': 22, 'font-weight': 500, fill: MUTE, 'text-anchor': 'end' });
+        }
+        const g = kids[n];
+        const ln = g.childNodes[0], tx = g.childNodes[1];
+        sa(ln, 'x1', TX + TW);
+        sa(ln, 'x2', TX + TW - (major ? 150 : 70));
+        sa(ln, 'y1', yy.toFixed(1));
+        sa(ln, 'y2', yy.toFixed(1));
+        sa(tx, 'y', (yy + 8).toFixed(1));
+        if (major) tx.textContent = String(V);
+        else tx.textContent = '';
+        x = TX + TW; y = yy;
+      }
+      for (let i = n; i < kids.length; i++) sa(kids[i], 'opacity', '0');
+      for (let i = 0; i < n; i++) sa(kids[i], 'opacity', '1');
+      // the old limit breaks when the upgrade takes effect
+      const brk = lt > 1.35;
+      sa(oldLine, 'opacity', (1 - tw(lt, 1.35, 1.55)).toFixed(3));
+      sa(oldTag, 'opacity', (1 - tw(lt, 1.35, 1.55)).toFixed(3));
+      // the new limit marker drops into the pointer
+      const ny = CY - (NEWP - v) * UNIT;
+      const mk = tw(lt, 2.5, 2.8, E.outBack);
+      newMark.setAttribute('d', 'M ' + (TX + TW - 132) + ' ' + (ny - 17) + ' L ' + (TX + TW - 80) + ' ' + ny + ' L ' + (TX + TW - 132) + ' ' + (ny + 17) + ' Z');
+      sa(newMark, 'opacity', clamp(mk).toFixed(3));
+      sa(newTag, 'x', (TX + TW - 142).toFixed(1));
+      sa(newTag, 'y', (ny - 34).toFixed(1));
+      sa(newTag, 'opacity', clamp(mk).toFixed(3));
+      sa(note, 'opacity', tw(lt, 2.6, 2.9).toFixed(3));
+      note.textContent = OLD + 'k → ' + NEWP + 'k · 冲刺越限后弹簧刹车，读数停在真实上限';
+    },
+  };
+}
+
+function clRows(s, rows, X0, X1, H) {
+  return rows.map((r) => {
+    const g = svg('g', s.svg, {});
+    const rect = svg('rect', g, { x: X0, y: 0, width: X1 - X0, height: H, rx: 14, fill: CARD, stroke: 'rgba(11,15,20,0.2)', 'stroke-width': 1.5 });
+    svg('rect', g, { x: X0 + 24, y: (H - 38) / 2, width: 104, height: 38, rx: 10, fill: 'rgba(11,15,20,0.06)' });
+    const chip = svg('text', g, { x: X0 + 76, y: (H - 38) / 2 + 26, 'font-family': 'JBM', 'font-size': 20, 'font-weight': 600, fill: INK, 'text-anchor': 'middle' });
+    chip.textContent = r[0];
+    const title = svg('text', g, { x: X0 + 152, y: H / 2 + 11, 'font-family': 'Archivo', 'font-size': 30, 'font-weight': 700, fill: INK });
+    title.textContent = r[1];
+    const date = svg('text', g, { x: X1 - 28, y: H / 2 + 9, 'font-family': 'JBM', 'font-size': 21, 'font-weight': 500, fill: MUTE, 'text-anchor': 'end' });
+    date.textContent = r[2];
+    return { g: g, rect: rect, chip: chip, title: title, date: date };
+  });
+}
+
+// ---------- 17. timeline travel: the camera walks the axis ----------
+function dTimelineTravel(s, o) {
+  const ticks = o.ticks;
+  const AX = 700, GAP = 560, FIRST = 960;
+  dHead(s, o.title, o.sub);
+  // the camera travels segment by segment: it slows down at every tick, so the card that is
+  // being read is sharp, and it whips through the gap between two ticks
+  const SEGS = ticks.length - 1, SEG_T = 1.9 / SEGS;
+  const camAt = (t) => {
+    const u = clamp((t - 0.3) / SEG_T, 0, SEGS);
+    const i = Math.min(SEGS - 1, Math.floor(u));
+    const f = u - i;
+    const e = f < 0.5 ? 4 * f * f * f : 1 - Math.pow(-2 * f + 2, 3) / 2;
+    return (i + e) * GAP;
+  };
+  const axis = dLine(s.svg, 132, AX, 1788, AX, { stroke: 'rgba(11,15,20,0.3)', width: 3 });
+  const far = [];
+  for (let i = 0; i < ticks.length; i++) {
+    far.push(dText(s.svg, ticks[i][1], FIRST + GAP * i + GAP / 2, AX - 60, { family: 'Archivo', size: 170, weight: 800, fill: 'rgba(11,15,20,0.075)', anchor: 'middle' }));
+  }
+  const cards = ticks.map((tk, i) => {
+    const wx = FIRST + GAP * i;
+    const g = svg('g', s.svg, {});
+    const rect = svg('rect', g, { x: -230, y: -300, width: 460, height: 230, rx: 16, fill: CARD, stroke: i === ticks.length - 1 ? ACC : 'rgba(11,15,20,0.2)', 'stroke-width': i === ticks.length - 1 ? 3 : 1.5 });
+    const chip = svg('rect', g, { x: -206, y: -276, width: 120, height: 40, rx: 10, fill: i === ticks.length - 1 ? ACC : 'rgba(11,15,20,0.06)' });
+    const chipT = svg('text', g, { x: -146, y: -248, 'font-family': 'JBM', 'font-size': 21, 'font-weight': 700, fill: i === ticks.length - 1 ? INK : INK, 'text-anchor': 'middle' });
+    chipT.textContent = tk[0];
+    const year = svg('text', g, { x: 206, y: -248, 'font-family': 'JBM', 'font-size': 21, 'font-weight': 500, fill: MUTE, 'text-anchor': 'end' });
+    year.textContent = tk[1];
+    const title = svg('text', g, { x: -206, y: -170, 'font-family': 'Archivo', 'font-size': 40, 'font-weight': 800, fill: INK });
+    title.textContent = tk[2];
+    const desc = svg('text', g, { x: -206, y: -118, 'font-family': 'JBM', 'font-size': 21, 'font-weight': 500, fill: MUTE });
+    desc.textContent = tk[3];
+    const node = svg('circle', g, { cx: 0, cy: 0, r: 9, fill: i === ticks.length - 1 ? ACC : INK });
+    const vlabel = svg('text', g, { x: 0, y: 48, 'font-family': 'JBM', 'font-size': 22, 'font-weight': 700, fill: i === ticks.length - 1 ? ACC : MUTE, 'text-anchor': 'middle' });
+    vlabel.textContent = tk[0];
+    const stem = dLine(s.svg, wx, AX, wx, AX - 60, { stroke: 'rgba(11,15,20,0.18)', width: 1.5 });
+    return { g: g, wx: wx, node: node, stem: stem };
+  });
+  // the moment the camera passes each tick
+  const popAt = ticks.map((tk, i) => {
+    const wx = FIRST + GAP * i;
+    if (i === 0) return 0;
+    for (let t = 0.3; t <= 2.3; t += 0.005) if (camAt(t) >= wx - 1560) return t;
+    return 2.3;
+  });
+  const note = dText(s.svg, '', 132, 902, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const cam = camAt(lt);
+      far.forEach((f, i) => {
+        sa(f, 'x', (FIRST + GAP * i + GAP / 2 - cam * 0.35).toFixed(1));
+        sa(f, 'opacity', (0.45 + 0.55 * tw(lt, 0.3 + i * 0.12, 0.7 + i * 0.12)).toFixed(3));
+      });
+      cards.forEach((c, i) => {
+        const sx = c.wx - cam;
+        const pop = tw(lt, popAt[i], popAt[i] + 0.35, E.outBack);
+        const vis = sx > -320 && sx < 2240;
+        sa(c.g, 'transform', 'translate(' + sx.toFixed(1) + ',' + AX + ')');
+        sa(c.g, 'opacity', (vis ? clamp(pop) : 0).toFixed(3));
+        sa(c.g, 'transform', 'translate(' + sx.toFixed(1) + ',' + (AX + 34 * (1 - clamp(pop))).toFixed(1) + ') scale(' + (0.9 + 0.1 * clamp(pop)).toFixed(4) + ')');
+        sa(c.node, 'r', (9 * clamp(pop)).toFixed(1));
+        sa(c.stem, 'x1', sx.toFixed(1));
+        sa(c.stem, 'x2', sx.toFixed(1));
+      });
+      sa(note, 'opacity', tw(lt, 2.3, 2.6).toFixed(3));
+      note.textContent = ticks.length + ' 个版本刻度 · 镜头一路加速掠过，最后一刻急停推近';
+    },
+  };
+}
+
+// ---------- 18. brake lock: the list brakes and a reticle locks on ----------
+function dBrakeLock(s, o) {
+  const rows = o.rows;
+  const target = o.target;
+  const X0 = 300, X1 = 1620, H = 80, PITCH = 104;
+  const CY = 560;
+  const BRAKE = 1.6;
+  dHead(s, o.title, o.sub);
+  const els = clRows(s, rows, X0, X1, H);
+  const TOP = 300;
+  const END = TOP + target * PITCH - CY;
+  const scrollAt = (t) => {
+    if (t <= 0.3) return 0;
+    if (t <= 1.3) {
+      const u = (t - 0.3) / 1.0;
+      return (END - 40) * Math.pow(u, 2);
+    }
+    if (t <= BRAKE) {
+      const u = (t - 1.3) / (BRAKE - 1.3);
+      return (END - 40) + (40 + 30) * (1 - Math.pow(1 - u, 3));
+    }
+    return END + 30 * (1 - tw(t, BRAKE, BRAKE + 0.22));
+  };
+  // the four corner brackets
+  const corners = [[X0, 0], [X1, 0], [X0, 1], [X1, 1]].map((p) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    svg('path', g, { d: 'M 0 0 L 0 62 M 0 0 L 78 0', fill: 'none', stroke: ACC, 'stroke-width': 6, 'stroke-linecap': 'round' });
+    return { g: g, x: p[0], bottom: p[1] };
+  });
+  const tag = dText(s.svg, '', X1 + 26, CY - 40, { family: 'JBM', size: 24, weight: 700, fill: INK, opacity: 0 });
+  const note = dText(s.svg, '', 132, 902, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const off = scrollAt(lt);
+      els.forEach((e, i) => {
+        const y = TOP + i * PITCH - off;
+        sa(e.g, 'transform', 'translate(0,' + y.toFixed(1) + ')');
+        const vis = y > -H - 40 && y < 1080;
+        const keep = i === target && lt > BRAKE - 0.05;
+        sa(e.g, 'opacity', (!vis ? '0' : keep ? '1' : '0.34'));
+      });
+      const te = els[target];
+      const ty = TOP + target * PITCH - off;
+      sa(te.g, 'transform', 'translate(0,' + ty.toFixed(1) + ')');
+      sa(te.g, 'opacity', '1');
+      sa(te.rect, 'stroke', ACC);
+      sa(te.rect, 'stroke-width', '2.5');
+      sa(te.rect, 'fill', mixc(ACC, '#FFFFFF', 0.88));
+      // the brackets arrive on the brake frame itself
+      const k = tw(lt, BRAKE, BRAKE + 0.45, E.outBack);
+      corners.forEach((c, i) => {
+        const off2 = (1 - clamp(k)) * 260;
+        const cx = c.x + (c.x < X0 + 400 ? -off2 : off2);
+        const cy = ty + (c.bottom ? H - off2 : off2);
+        sa(c.g, 'transform', 'translate(' + cx.toFixed(1) + ',' + cy.toFixed(1) + ')');
+        sa(c.g, 'opacity', (clamp(k) * (i < 2 ? 1 : 1)).toFixed(3));
+        const flip = c.bottom ? ' scale(1,-1)' : '';
+        const fl = c.x < X0 + 400 ? ' scale(-1,1)' : '';
+        sa(c.g, 'transform', 'translate(' + cx.toFixed(1) + ',' + cy.toFixed(1) + ')' + fl + flip);
+      });
+      const tk = tw(lt, BRAKE + 0.2, BRAKE + 0.5, E.outBack);
+      tag.textContent = rows[target][0];
+      sa(tag, 'opacity', clamp(tk).toFixed(3));
+      sa(tag, 'y', (ty + 8).toFixed(1));
+      sa(note, 'opacity', tw(lt, 2.3, 2.6).toFixed(3));
+      note.textContent = '急刹帧与准星咬合同帧共振：列表停住的一刻，四角同时合围';
+    },
+  };
+}
+// ---------- Data: four chart types the library was missing ----------
+// The chart types the chapter had no room for: a scatter with bubbles, a distribution that
+// swarms, a flow of value from one column to another, and a series that morphs into stripes.
+function dScatterBubble(s, o) {
+  const items = o.items;
+  const X0 = 300, X1 = 1720, Y0 = 300, Y1 = 790;
+  dHead(s, o.title, o.sub);
+  for (let i = 0; i <= 5; i++) dLine(s.svg, X0, Y0 + ((Y1 - Y0) * i) / 5, X1, Y0 + ((Y1 - Y0) * i) / 5, { stroke: 'rgba(11,15,20,0.11)', width: 1 });
+  for (let i = 0; i <= 6; i++) dLine(s.svg, X0 + ((X1 - X0) * i) / 6, Y0, X0 + ((X1 - X0) * i) / 6, Y1, { stroke: 'rgba(11,15,20,0.11)', width: 1 });
+  dLine(s.svg, X0, Y1, X1, Y1, { stroke: 'rgba(11,15,20,0.3)', width: 3 });
+  dLine(s.svg, X0, Y0, X0, Y1, { stroke: 'rgba(11,15,20,0.3)', width: 3 });
+  const xs = items.map((it) => it[1]), ys = items.map((it) => it[2]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const xOf = (v) => X0 + 60 + ((v - x0) / (x1 - x0 || 1)) * (X1 - X0 - 120);
+  const yOf = (v) => Y1 - 50 - ((v - y0) / (y1 - y0 || 1)) * (Y1 - Y0 - 110);
+  dText(s.svg, o.xLabel || '', X1, Y1 + 54, { size: 22, weight: 600, fill: MUTE, anchor: 'end' });
+  dText(s.svg, o.yLabel || '', X0 - 24, Y0 - 24, { size: 22, weight: 600, fill: MUTE, anchor: 'start' });
+  const hero = items.reduce((b, it, i) => (it[2] > items[b][2] ? i : b), 0);
+  const dots = items.map((it, i) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const r = 10 + it[3] * 0.55;
+    const ring = svg('circle', g, { cx: 0, cy: 0, r: r + 6, fill: 'none', stroke: 'rgba(11,15,20,0.22)', 'stroke-width': 1.5 });
+    const dot = svg('circle', g, { cx: 0, cy: 0, r: r, fill: i === hero ? ACC : INK, stroke: '#FFFFFF', 'stroke-width': 2 });
+    const lab = dText(g, it[0], 0, -r - 18, { size: 22, weight: 700, fill: i === hero ? INK : MUTE, anchor: 'middle' });
+    sa(g, 'transform', 'translate(' + xOf(it[1]).toFixed(1) + ',' + yOf(it[2]).toFixed(1) + ')');
+    return { g: g, r: r, ring: ring, dot: dot, lab: lab };
+  });
+  const note = dText(s.svg, '', 132, 902, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      dots.forEach((d2, i) => {
+        const st = 0.3 + i * 0.13;
+        const u = tw(lt, st, st + 0.55, E.outBack);
+        const k = clamp(u);
+        sa(d2.g, 'opacity', k.toFixed(3));
+        sa(d2.dot, 'r', (d2.r * (0.4 + 0.6 * k)).toFixed(2));
+        sa(d2.ring, 'r', (d2.r * (0.4 + 0.6 * k) + (1 - k) * 26).toFixed(2));
+        sa(d2.ring, 'opacity', (1 - k).toFixed(3));
+        sa(d2.lab, 'opacity', tw(lt, st + 0.45, st + 0.8).toFixed(3));
+      });
+      sa(note, 'opacity', tw(lt, 2.3, 2.6).toFixed(3));
+      note.textContent = items.length + ' 个样本 · 气泡大小是第三个量纲 · 最高的那一个用黄绿';
+    },
+  };
+}
+
+// a distribution that beeswarms: the dots dodge each other instead of overlapping
+function dBeeswarm(s, o) {
+  const vals = o.values;
+  const X0 = 220, X1 = 1740, CY = 540;
+  dHead(s, o.title, o.sub);
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  const xOf = (v) => X0 + ((v - lo) / (hi - lo || 1)) * (X1 - X0);
+  const R = 12;
+  const placed = [];
+  const order = vals.map((v, i) => ({ v: v, i: i })).sort((a, b) => a.v - b.v);
+  const H = R * 2.05;
+  order.forEach((p) => {
+    const x = xOf(p.v);
+    let off = 0;
+    for (let step = 0; step < 80; step++) {
+      const cand = step === 0 ? 0 : step % 2 === 1 ? Math.ceil(step / 2) * H : -Math.ceil(step / 2) * H;
+      const clash = placed.some((q) => Math.abs(q.x - x) < H * 0.95 && Math.abs(q.off - cand) < H * 0.95);
+      if (!clash) { off = cand; break; }
+    }
+    placed.push({ x: x, off: off, i: p.i });
+  });
+  // the mode: the densest band of the sample
+  const BW = (hi - lo) / 12 || 1;
+  const bins = {};
+  vals.forEach((v) => { const b = Math.floor((v - lo) / BW); bins[b] = (bins[b] || 0) + 1; });
+  const modeBin = Object.keys(bins).reduce((a, k) => (bins[k] > bins[a] ? k : a), Object.keys(bins)[0]);
+  const inMode = (v) => Math.floor((v - lo) / BW) === Number(modeBin);
+  dLine(s.svg, X0 - 40, CY + 250, X1 + 40, CY + 250, { stroke: 'rgba(11,15,20,0.3)', width: 3 });
+  [lo, (lo + hi) / 2, hi].forEach((v, k) => {
+    dText(s.svg, String(Math.round(v)), xOf(v), CY + 294, { family: 'JBM', size: 22, weight: 500, fill: MUTE, anchor: 'middle' });
+  });
+  const dots = placed.map((p) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const acc = inMode(vals[p.i]);
+    const c = svg('circle', g, { cx: 0, cy: 0, r: R - 1, fill: acc ? ACC : INK, stroke: '#FFFFFF', 'stroke-width': 1.5 });
+    sa(g, 'transform', 'translate(' + p.x.toFixed(1) + ',' + (CY + p.off).toFixed(1) + ')');
+    return { g: g, c: c, off: p.off, x: p.x };
+  });
+  const modeTag = dText(s.svg, '', 0, 0, { size: 22, weight: 700, fill: INK, anchor: 'middle', opacity: 0 });
+  const note = dText(s.svg, '', 132, 902, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      dots.forEach((d2, i) => {
+        const st = 0.25 + i * 0.035;
+        const u = clamp(tw(lt, st, st + 0.5, E.outCubic));
+        const fall = (1 - u) * (1 - u);
+        sa(d2.g, 'opacity', clamp(tw(lt, st, st + 0.12)).toFixed(3));
+        sa(d2.g, 'transform', 'translate(' + d2.x.toFixed(1) + ',' + (CY + d2.off + 300 * fall).toFixed(1) + ')');
+      });
+      const mx = xOf(lo + (Number(modeBin) + 0.5) * BW);
+      modeTag.textContent = '最密的一段';
+      sa(modeTag, 'x', mx.toFixed(1));
+      sa(modeTag, 'y', (CY - 250).toFixed(1));
+      sa(modeTag, 'opacity', tw(lt, 2.0, 2.3).toFixed(3));
+      sa(note, 'opacity', tw(lt, 2.2, 2.5).toFixed(3));
+      note.textContent = vals.length + ' 份样本 · 值相近的点自动错开叠成蜂群 · 最密的一段用黄绿';
+    },
+  };
+}
+
+// the flow of value from one column to another
+function dSankey(s, o) {
+  const src = o.sources, dst = o.sinks, links = o.links;
+  const LX = 420, RX = 1500;
+  dHead(s, o.title, o.sub);
+  const GAPY = 26;
+  const total = src.reduce((a, n) => a + n[1], 0);
+  const totalD = dst.reduce((a, n) => a + n[1], 0);
+  const H = 560;
+  const unit = (H - GAPY * (src.length - 1)) / total;
+  let y = 320;
+  const srcY = src.map((n) => { const h = n[1] * unit; const o2 = { y: y, h: h, label: n[0], v: n[1] }; y += h + GAPY; return o2; });
+  let y2 = 320;
+  const dstY = dst.map((n) => { const h = n[1] * unit; const o2 = { y: y2, h: h, label: n[0], v: n[1] }; y2 += h + GAPY; return o2; });
+  const maxLink = links.reduce((a, l) => (l[2] > links[a][2] ? a : a), 0);
+  let best = 0;
+  links.forEach((l, i) => { if (l[2] > links[best][2]) best = i; });
+  const usedS = {}, usedD = {};
+  const ribbons = links.map((l, i) => {
+    const si = l[0], di = l[1];
+    const sh = l[2] * unit;
+    usedS[si] = (usedS[si] || 0);
+    usedD[di] = (usedD[di] || 0);
+    const sy = srcY[si].y + usedS[si];
+    const dy = dstY[di].y + usedD[di];
+    usedS[si] += sh;
+    usedD[di] += sh;
+    const c1 = LX + 220, c2 = RX - 220;
+    const d = 'M ' + LX + ' ' + sy + ' C ' + c1 + ' ' + sy + ' ' + c2 + ' ' + dy + ' ' + RX + ' ' + (dy + sh) +
+      ' L ' + RX + ' ' + dy + ' C ' + c2 + ' ' + dy + ' ' + c1 + ' ' + sy + ' ' + LX + ' ' + (sy + sh) + ' Z';
+    const path = svg('path', s.svg, { d: d, fill: i === best ? ACC : INK, opacity: 0 });
+    return { path: path, i: i };
+  });
+  const nodes = [];
+  const drawNode = (x, arr, side) => {
+    arr.forEach((n) => {
+      const g = svg('g', s.svg, { opacity: 0 });
+      svg('rect', g, { x: x - 13, y: n.y, width: 26, height: n.h, rx: 6, fill: INK });
+      const lab = dText(g, n.label, side === 'l' ? x - 32 : x + 32, n.y + n.h / 2 + 9, { size: 26, weight: 700, fill: INK, anchor: side === 'l' ? 'end' : 'start' });
+      const val = dText(g, String(n.v) + '%', side === 'l' ? x - 32 : x + 32, n.y + n.h / 2 + 42, { family: 'JBM', size: 21, weight: 500, fill: MUTE, anchor: side === 'l' ? 'end' : 'start' });
+      nodes.push({ g: g, side: side });
+    });
+  };
+  drawNode(LX, srcY, 'l');
+  drawNode(RX, dstY, 'r');
+  const note = dText(s.svg, '', 132, 902, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      ribbons.forEach((r, i) => {
+        const st = 0.5 + i * 0.09;
+        sa(r.path, 'opacity', (clamp(tw(lt, st, st + 0.3)) * (i === best ? 0.92 : 0.2)).toFixed(3));
+      });
+      nodes.forEach((n, i) => {
+        const st = 0.2 + (n.side === 'l' ? 0 : i * 0.05);
+        sa(n.g, 'opacity', clamp(tw(lt, st, st + 0.35)).toFixed(3));
+        sa(n.g, 'transform', 'translate(' + ((1 - clamp(tw(lt, st, st + 0.35))) * (n.side === 'l' ? -60 : 60)).toFixed(1) + ',0)');
+      });
+      sa(note, 'opacity', tw(lt, 2.2, 2.5).toFixed(3));
+      note.textContent = '三股来源流向三个去处 · 最粗的那条带子用黄绿';
+    },
+  };
+}
+
+// a series that turns into stripes: the dots fall to the band, then stretch
+function dStripes(s, o) {
+  const vals = o.values;
+  const n = vals.length;
+  const X0 = 132, X1 = 1788;
+  const BW = (X1 - X0) / n;
+  const BY = 520, BH = 300;
+  const mean = vals.reduce((a, v) => a + v, 0) / n;
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  const norm = (v) => (v - lo) / (hi - lo || 1);
+  const hero = vals.indexOf(hi);
+  dHead(s, o.title, o.sub);
+  const marks = vals.map((v, i) => {
+    const x = X0 + i * BW + BW / 2;
+    const dot = svg('circle', s.svg, { cx: x, cy: 0, r: 8, fill: INK, opacity: 0 });
+    const stripe = svg('rect', s.svg, {
+      x: (X0 + i * BW + 2).toFixed(1), y: BY, width: (BW - 4).toFixed(1), height: 0,
+      fill: i === hero ? ACC : INK, opacity: 0,
+    });
+    return { dot: dot, stripe: stripe, v: v, x: x };
+  });
+  const note = dText(s.svg, '', 132, 902, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      marks.forEach((m, i) => {
+        const st = 0.2 + i * 0.035;
+        const u = clamp(tw(lt, st, st + 0.45, E.outBack));
+        const y = 700 - (m.v - mean) * 190 - 60;
+        sa(m.dot, 'cy', y.toFixed(1));
+        sa(m.dot, 'opacity', (u * (1 - clamp(tw(lt, 1.15 + i * 0.03, 1.5 + i * 0.03)))).toFixed(3));
+        const morph = clamp(tw(lt, 1.15 + i * 0.03, 1.85 + i * 0.03, E.inOutCubic));
+        const grow = Math.max(0, (morph - 0.45) / 0.55);
+        const h = 26 + (BH - 26) * grow;
+        sa(m.stripe, 'height', h.toFixed(1));
+        sa(m.stripe, 'y', (y + 13 - h / 2 + (BY + BH / 2 - (y + 13)) * Math.min(1, morph / 0.45)).toFixed(1));
+        sa(m.stripe, 'opacity', (i === hero ? clamp(morph * 1.4) : 0.16 + 0.74 * norm(m.v) * clamp(morph * 1.4)).toFixed(3));
+      });
+      sa(note, 'opacity', tw(lt, 2.3, 2.6).toFixed(3));
+      note.textContent = n + ' 个年份 · 点先落成一条线，再一根根塌进色带拉成条纹 · 最热的那根用黄绿';
+    },
+  };
+}
+
+// ---------- map dots: places on a coordinate grid, and the densest patch of them ----------
+// No map asset: the ground is a drawn coordinate grid (streets), and the places are dots that
+// land on it one by one. The patch where they pile up is found by binning the grid, and that
+// is the one thing the accent marks.
+function dMapDots(s, o) {
+  const pts = o.points;
+  const X0 = 190, X1 = 1730, Y0 = 300, Y1 = 850;
+  const gx = (v) => X0 + (v / 100) * (X1 - X0);
+  const gy = (v) => Y1 - (v / 100) * (Y1 - Y0);
+  dHead(s, o.title, o.sub);
+  // the street grid
+  const grid = [];
+  for (let i = 0; i <= 20; i++) {
+    const x = gx(i * 5);
+    grid.push(dLine(s.svg, x, Y0, x, Y1, { stroke: 'rgba(11,15,20,0.22)', width: 1.2 }));
+    const y = gy(i * 5);
+    grid.push(dLine(s.svg, X0, y, X1, y, { stroke: 'rgba(11,15,20,0.22)', width: 1.2 }));
+  }
+  for (let i = 0; i <= 2; i++) {
+    grid.push(dLine(s.svg, gx(i * 50), Y0, gx(i * 50), Y1, { stroke: 'rgba(11,15,20,0.28)', width: 3 }));
+    grid.push(dLine(s.svg, X0, gy(i * 50), X1, gy(i * 50), { stroke: 'rgba(11,15,20,0.28)', width: 3 }));
+  }
+  // one diagonal avenue
+  grid.push(dLine(s.svg, gx(4), gy(96), gx(96), gy(4), { stroke: 'rgba(11,15,20,0.2)', width: 2.5 }));
+  // the densest patch: bin the grid and take the busiest cell
+  const BIN = 12;
+  const bins = {};
+  pts.forEach((p, i) => {
+    const k = Math.floor(p[0] / BIN) + '_' + Math.floor(p[1] / BIN);
+    (bins[k] = bins[k] || []).push(i);
+  });
+  const key = Object.keys(bins).reduce((a, k) => (bins[k].length > bins[a].length ? k : a), Object.keys(bins)[0]);
+  const hot = bins[key];
+  let cx = 0, cy = 0;
+  hot.forEach((i) => { cx += pts[i][0]; cy += pts[i][1]; });
+  cx /= hot.length;
+  cy /= hot.length;
+  let rad = 0;
+  hot.forEach((i) => { rad = Math.max(rad, Math.hypot(pts[i][0] - cx, pts[i][1] - cy)); });
+  const R = (rad + 4) * ((X1 - X0) / 100) * 0.95;
+  const ring = svg('circle', s.svg, { cx: gx(cx), cy: gy(cy), r: 0, fill: 'none', stroke: ACC, 'stroke-width': 3, 'stroke-dasharray': '10 9', opacity: 0 });
+  const leader = dLine(s.svg, gx(cx), gy(cy), gx(cx), gy(cy), { stroke: ACC, width: 1.5, opacity: 0 });
+  const tag = dText(s.svg, '最密的一片', gx(cx), gy(cy), { size: 26, weight: 700, fill: INK, anchor: 'start', opacity: 0 });
+  const tagSub = dText(s.svg, '', gx(cx), gy(cy), { family: 'JBM', size: 20, weight: 500, fill: MUTE, anchor: 'start', opacity: 0 });
+  // the dots, landed left to right
+  const order = pts.map((p, i) => i).sort((a, b) => pts[a][0] - pts[b][0]);
+  const dots = pts.map((p, i) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const hotDot = hot.indexOf(i) >= 0;
+    const c = svg('circle', g, { cx: 0, cy: 0, r: 9, fill: hotDot ? ACC : INK, stroke: '#FFFFFF', 'stroke-width': 1.5 });
+    const ripple = svg('circle', g, { cx: 0, cy: 0, r: 9, fill: 'none', stroke: hotDot ? ACC : 'rgba(11,15,20,0.3)', 'stroke-width': 1.5, opacity: 0 });
+    sa(g, 'transform', 'translate(' + gx(p[0]).toFixed(1) + ',' + gy(p[1]).toFixed(1) + ')');
+    return { g: g, c: c, ripple: ripple };
+  });
+  // a scale bar
+  const barX = 190, barY = 930, barW = (X1 - X0) * 0.12;
+  dLine(s.svg, barX, barY, barX + barW, barY, { stroke: INK, width: 3 });
+  dLine(s.svg, barX, barY - 8, barX, barY + 8, { stroke: INK, width: 3 });
+  dLine(s.svg, barX + barW, barY - 8, barX + barW, barY + 8, { stroke: INK, width: 3 });
+  dText(s.svg, o.scale || '一格 = 2 公里', barX, barY - 20, { family: 'JBM', size: 20, weight: 500, fill: MUTE });
+  const note = dText(s.svg, '', 190, 1000, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const on = tw(lt, 0, 0.3, E.outCubic);
+      grid.forEach((g) => sa(g, 'opacity', on.toFixed(3)));
+      order.forEach((idx, k) => {
+        const st = 0.25 + k * 0.036;
+        const u = clamp(tw(lt, st, st + 0.4, E.outBack));
+        const d2 = dots[idx];
+        sa(d2.g, 'opacity', clamp(tw(lt, st, st + 0.1)).toFixed(3));
+        sa(d2.c, 'r', (9 * (0.3 + 0.7 * u)).toFixed(2));
+        sa(d2.ripple, 'r', (9 + (1 - u) * 22).toFixed(2));
+        sa(d2.ripple, 'opacity', ((1 - u) * 0.8).toFixed(3));
+      });
+      // the annotation locks onto the densest patch
+      const ann = tw(lt, 1.95, 2.4, E.outBack);
+      sa(ring, 'r', (R * clamp(ann)).toFixed(1));
+      sa(ring, 'opacity', (clamp(ann) * 0.95).toFixed(3));
+      const lx = gx(cx) + R * 0.72, ly = gy(cy) - R * 0.72;
+      sa(leader, 'x1', gx(cx).toFixed(1));
+      sa(leader, 'y1', gy(cy).toFixed(1));
+      sa(leader, 'x2', lx.toFixed(1));
+      sa(leader, 'y2', ly.toFixed(1));
+      sa(leader, 'opacity', (clamp(ann) * 0.8).toFixed(3));
+      tag.textContent = '最密的一片';
+      sa(tag, 'x', (lx + 16).toFixed(1));
+      sa(tag, 'y', (ly - 6).toFixed(1));
+      sa(tag, 'opacity', clamp(ann).toFixed(3));
+      tagSub.textContent = hot.length + ' 个点 · ' + Math.round(cx) + ',' + Math.round(cy);
+      sa(tagSub, 'x', (lx + 16).toFixed(1));
+      sa(tagSub, 'y', (ly + 26).toFixed(1));
+      sa(tagSub, 'opacity', clamp(ann).toFixed(3));
+      sa(note, 'opacity', tw(lt, 2.3, 2.6).toFixed(3));
+      note.textContent = pts.length + ' 个地点落在坐标网格上 · 最密的一格被圈出来';
+    },
+  };
+}
+
+// ---------- Data: three layouts that a number drives ----------
+// A dial that opens the gaps between blocks, a tree whose edges grow before their nodes, and a
+// grid that collapses into the one card a query picked.
+function dGapDial(s, o) {
+  const n = o.blocks || 6;
+  const BW = 168, BH = 132, Y = 470;
+  dHead(s, o.title, o.sub);
+  // the dial
+  const DX = 1690, DY = 196, DR = 86;
+  svg('path', s.svg, { d: gArc(DX, DY, DR, 0, 270), fill: 'none', stroke: 'rgba(11,15,20,0.26)', 'stroke-width': 3 });
+  for (let v = 0; v <= 100; v += 10) {
+    const dd = (v / 100) * 270;
+    const major = v % 50 === 0;
+    const [x1, y1] = gPolar(DX, DY, DR - (major ? 18 : 9), 135 + dd);
+    const [x2, y2] = gPolar(DX, DY, DR, 135 + dd);
+    dLine(s.svg, x1, y1, x2, y2, { stroke: major ? 'rgba(11,15,20,0.5)' : 'rgba(11,15,20,0.2)', width: major ? 2.5 : 1.2 });
+  }
+  const needle = dLine(s.svg, DX, DY, DX, DY - DR + 24, { stroke: INK, width: 4, opacity: 0 });
+  const hub = svg('circle', s.svg, { cx: DX, cy: DY, r: 10, fill: INK, opacity: 0 });
+  const dialVal = dText(s.svg, '', DX, DY + DR + 66, { family: 'Archivo', size: 58, weight: 800, fill: INK, anchor: 'middle', opacity: 0 });
+  // the blocks
+  const blocks = [];
+  for (let i = 0; i < n; i++) {
+    const g = svg('g', s.svg, { opacity: 0 });
+    svg('rect', g, { x: 0, y: 0, width: BW, height: BH, rx: 14, fill: CARD, stroke: 'rgba(11,15,20,0.22)', 'stroke-width': 1.8 });
+    const t = svg('text', g, { x: BW / 2, y: BH / 2 + 11, 'font-family': 'Archivo', 'font-size': 30, 'font-weight': 700, fill: INK, 'text-anchor': 'middle' });
+    t.textContent = o.labels ? o.labels[i] : '区块 ' + (i + 1);
+    blocks.push(g);
+  }
+  // the measured gap under the first pair
+  const dim = dLine(s.svg, 0, Y + BH + 62, 0, Y + BH + 62, { stroke: ACC, width: 2.5, opacity: 0 });
+  const dimA = dLine(s.svg, 0, Y + BH + 50, 0, Y + BH + 74, { stroke: ACC, width: 2.5, opacity: 0 });
+  const dimB = dLine(s.svg, 0, Y + BH + 50, 0, Y + BH + 74, { stroke: ACC, width: 2.5, opacity: 0 });
+  const dimVal = dText(s.svg, '', 0, Y + BH + 112, { family: 'JBM', size: 24, weight: 700, fill: INK, anchor: 'middle', opacity: 0 });
+  const note = dText(s.svg, '', 250, 900, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const p = tw(lt, 0.3, 1.5, E.inOutCubic);
+      const gap = 14 + p * 74;
+      const total = n * BW + (n - 1) * gap;
+      let x = 250 + (1400 - total) / 2;
+      blocks.forEach((g, i) => {
+        const app = clamp(tw(lt, 0.25 + i * 0.05, 0.6 + i * 0.05));
+        sa(g, 'transform', 'translate(' + x.toFixed(1) + ',' + Y + ')');
+        sa(g, 'opacity', app.toFixed(3));
+        x += BW + gap;
+      });
+      const dd = 135 + 270 * p;
+      const [nx, ny] = gPolar(DX, DY, DR - 24, dd);
+      sa(needle, 'x2', nx.toFixed(1));
+      sa(needle, 'y2', ny.toFixed(1));
+      sa(needle, 'opacity', clamp(tw(lt, 0.2, 0.5)).toFixed(3));
+      sa(hub, 'opacity', clamp(tw(lt, 0.2, 0.5)).toFixed(3));
+      dialVal.textContent = Math.round(gap) + ' px';
+      sa(dialVal, 'opacity', clamp(tw(lt, 0.35, 0.7)).toFixed(3));
+      // the dimension line under the first gap
+      const gx0 = 250 + (1400 - total) / 2 + BW;
+      const dimOn = clamp(tw(lt, 1.5, 1.9));
+      sa(dim, 'x1', gx0.toFixed(1));
+      sa(dim, 'x2', (gx0 + gap * dimOn).toFixed(1));
+      sa(dim, 'opacity', dimOn.toFixed(3));
+      sa(dimA, 'x1', gx0.toFixed(1));
+      sa(dimA, 'x2', gx0.toFixed(1));
+      sa(dimA, 'y1', (Y + BH + 50).toFixed(1));
+      sa(dimA, 'y2', (Y + BH + 74).toFixed(1));
+      sa(dimA, 'opacity', dimOn.toFixed(3));
+      sa(dimB, 'x1', (gx0 + gap * dimOn).toFixed(1));
+      sa(dimB, 'x2', (gx0 + gap * dimOn).toFixed(1));
+      sa(dimB, 'y1', (Y + BH + 50).toFixed(1));
+      sa(dimB, 'y2', (Y + BH + 74).toFixed(1));
+      sa(dimB, 'opacity', dimOn.toFixed(3));
+      dimVal.textContent = Math.round(gap) + ' px';
+      sa(dimVal, 'x', (gx0 + gap / 2).toFixed(1));
+      sa(dimVal, 'opacity', dimOn.toFixed(3));
+      sa(note, 'opacity', tw(lt, 2.3, 2.6).toFixed(3));
+      note.textContent = '拨盘一格，布局就动一次 · 间隙从 14 px 开到 88 px';
+    },
+  };
+}
+
+// a tree whose edges grow first; a node only shows up when its edge has arrived
+function dDiagramCascade(s, o) {
+  const nodes = o.nodes;
+  const edges = o.edges;
+  const X0 = 220, X1 = 1700, Y0 = 310, Y1 = 780;
+  const px = (v) => X0 + (v / 100) * (X1 - X0);
+  const py = (v) => Y1 - (v / 100) * (Y1 - Y0);
+  dHead(s, o.title, o.sub);
+  const R = 34;
+  const es = edges.map((e) => {
+    const a = nodes[e[0]], b = nodes[e[1]];
+    const x1 = px(a[0]), y1 = py(a[1]), x2 = px(b[0]), y2 = py(b[1]);
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const sx = x1 + (dx / len) * R, sy = y1 + (dy / len) * R;
+    const ex = x2 - (dx / len) * R, ey = y2 - (dy / len) * R;
+    const cx = (sx + ex) / 2 + dy * 0.12, cy = (sy + ey) / 2 - dx * 0.12;
+    const line = svg('path', s.svg, {
+      d: 'M ' + sx.toFixed(1) + ' ' + sy.toFixed(1) + ' C ' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ' ' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ' ' + ex.toFixed(1) + ' ' + ey.toFixed(1),
+      fill: 'none', stroke: 'rgba(11,15,20,0.45)', 'stroke-width': 2.5, opacity: 0,
+    });
+    return { line: line, len: len, sx: sx, sy: sy, ex: ex, ey: ey };
+  });
+  const ns = nodes.map((nd, i) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const isLeaf = !edges.some((e) => e[0] === i);
+    const c = svg('circle', g, { cx: 0, cy: 0, r: R, fill: i === nodes.length - 1 ? ACC : CARD, stroke: i === nodes.length - 1 ? 'rgba(11,15,20,0.3)' : 'rgba(11,15,20,0.4)', 'stroke-width': 2.5 });
+    const lab = svg('text', g, { x: 0, y: 8, 'font-family': 'JBM', 'font-size': 22, 'font-weight': 700, fill: INK, 'text-anchor': 'middle' });
+    lab.textContent = nd[2];
+    const cap = svg('text', g, { x: 0, y: R + 40, 'font-family': 'JBM', 'font-size': 20, 'font-weight': 500, fill: MUTE, 'text-anchor': 'middle' });
+    cap.textContent = nd[3] || '';
+    sa(g, 'transform', 'translate(' + px(nd[0]).toFixed(1) + ',' + py(nd[1]).toFixed(1) + ')');
+    return { g: g, c: c };
+  });
+  const note = dText(s.svg, '', 250, 900, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      es.forEach((e, i) => {
+        const st = 0.25 + i * 0.16;
+        const u = clamp(tw(lt, st, st + 0.5, E.inOutCubic));
+        sa(e.line, 'opacity', '1');
+        sa(e.line, 'stroke-dasharray', e.len.toFixed(1));
+        sa(e.line, 'stroke-dashoffset', (e.len * (1 - u)).toFixed(1));
+      });
+      ns.forEach((n, i) => {
+        const incoming = edges.find((e) => e[1] === i);
+        const st = incoming ? 0.25 + edges.indexOf(incoming) * 0.16 + 0.45 : 0.25;
+        const u = clamp(tw(lt, st, st + 0.4, E.outBack));
+        sa(n.g, 'opacity', u > 0 ? clamp(u).toFixed(3) : '0');
+        sa(n.c, 'r', (R * (0.4 + 0.6 * u)).toFixed(2));
+      });
+      sa(note, 'opacity', tw(lt, 2.3, 2.6).toFixed(3));
+      note.textContent = nodes.length + ' 个节点 · 连线先长出来，节点才落位';
+    },
+  };
+}
+
+// a grid that collapses into the cards the query kept
+function dTypeFilter(s, o) {
+  const cards = o.cards;
+  const query = o.query;
+  const cols = o.cols || 6;
+  const CW = 240, CH = 92, GAPX = 16, GAPY = 16;
+  const GX = 200, GY = 356;                 // the full grid, six across
+  dHead(s, o.title, o.sub);
+  // the search bar
+  const BX = 300, BY = 262, BW2 = 620, BH2 = 58;
+  svg('rect', s.svg, { x: BX, y: BY, width: BW2, height: BH2, rx: 29, fill: CARD, stroke: 'rgba(11,15,20,0.32)', 'stroke-width': 2.5 });
+  const caret = svg('rect', s.svg, { x: BX + 26, y: BY + 14, width: 4, height: 30, fill: INK });
+  const typed = dText(s.svg, '', BX + 26, BY + 39, { family: 'JBM', size: 26, weight: 600, fill: INK });
+  svg('circle', s.svg, { cx: BX + BW2 - 36, cy: BY + 27, r: 11, fill: 'none', stroke: 'rgba(11,15,20,0.45)', 'stroke-width': 2.5 });
+  // the card, drawn twice: once where it sits in the grid, once where it lands
+  const mkCard = (c) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const rect = svg('rect', g, { x: 0, y: 0, width: CW, height: CH, rx: 14, fill: CARD, stroke: 'rgba(11,15,20,0.3)', 'stroke-width': 2.4 });
+    const t = svg('text', g, { x: 20, y: 44, 'font-family': 'Archivo', 'font-size': 26, 'font-weight': 700, fill: INK });
+    t.textContent = c[0];
+    const s2 = svg('text', g, { x: 20, y: 74, 'font-family': 'JBM', 'font-size': 18, 'font-weight': 500, fill: MUTE });
+    s2.textContent = c[1];
+    return { g: g, rect: rect };
+  };
+  const hay = cards.map((c) => c[0] + c[1]);
+  const finalIds = [];
+  for (let i = 0; i < cards.length; i++) if (hay[i].indexOf(query) >= 0) finalIds.push(i);
+  const finalCount = finalIds.length;
+  // where the survivors land: one row, centred
+  const RW = CW * 1.1, RGAP = 30;
+  const total = finalCount * RW + (finalCount - 1) * RGAP;
+  const RX = (1920 - total) / 2, RY = 520;
+  const home = cards.map((c, i) => {
+    const m = mkCard(c);
+    m.x = GX + (i % cols) * (CW + GAPX);
+    m.y = GY + Math.floor(i / cols) * (CH + GAPY);
+    return m;
+  });
+  const dest = cards.map((c, i) => {
+    const m = mkCard(c);
+    const k = finalIds.indexOf(i);
+    m.x = RX + k * (RW + RGAP);
+    m.y = RY;
+    m.hot = k >= 0;
+    return m;
+  });
+  const note = dText(s.svg, '', 300, 900, { size: 25, weight: 600, fill: MUTE });
+  const KEY_T = 0.75, KEY_STEP = 0.3;
+  // scale about a card's own centre, so its text never slides
+  const place = (m, sc) => {
+    sa(m.g, 'transform',
+      'translate(' + (m.x + CW / 2).toFixed(1) + ',' + (m.y + CH / 2).toFixed(1) + ') ' +
+      'scale(' + sc.toFixed(3) + ',' + sc.toFixed(3) + ') ' +
+      'translate(' + (-CW / 2).toFixed(1) + ',' + (-CH / 2).toFixed(1) + ')');
+  };
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      // one key every KEY_STEP seconds
+      const n = Math.max(0, Math.min(query.length, Math.floor((lt - KEY_T) / KEY_STEP) + 1));
+      const q = query.slice(0, n);
+      typed.textContent = q;
+      sa(caret, 'x', (BX + 26 + q.length * 17).toFixed(1));
+      sa(caret, 'opacity', n >= query.length ? '0' : (0.4 + 0.6 * Math.abs(Math.sin(lt * 7))).toFixed(3));
+      // the character that just landed, and when it landed
+      const landed = n > 0 ? KEY_T + (n - 1) * KEY_STEP : -99;
+      const done = n >= query.length;
+      // the hand-over: the grid empties where it stands, the result appears in its place
+      const swapT = done ? landed + 0.35 : 99;
+      for (let i = 0; i < cards.length; i++) {
+        const app = clamp(tw(lt, 0.05 + i * 0.012, 0.4 + i * 0.012));
+        const has = n === 0 ? true : hay[i].indexOf(q) >= 0;
+        const h = home[i], d = dest[i];
+        // the grid copy
+        let hop = app, hsc = 0.92 + 0.08 * app;
+        if (n > 0 && !has) {
+          const k = clamp(tw(lt, landed, landed + 0.4));
+          hop = app * (1 - k);
+          hsc = 1 - 0.14 * k;
+        }
+        if (d.hot && done) {
+          // the survivor lifts out of the grid
+          const k = clamp(tw(lt, swapT, swapT + 0.3));
+          hop = app * (1 - k);
+          hsc = 1 + 0.06 * k - 0.14 * k;
+        }
+        sa(h.g, 'opacity', hop.toFixed(3));
+        place(h, hsc);
+        // the result copy
+        if (d.hot) {
+          const k = done ? clamp(tw(lt, swapT + 0.12, swapT + 0.55, E.outBack)) : 0;
+          sa(d.g, 'opacity', k.toFixed(3));
+          place(d, 0.86 + 0.14 * k);
+          sa(d.rect, 'stroke', ACC);
+          sa(d.rect, 'stroke-width', '3');
+        } else {
+          sa(d.g, 'opacity', '0');
+        }
+      }
+      sa(note, 'opacity', tw(lt, 2.4, 2.7).toFixed(3));
+      note.textContent = '敲进「' + query + '」· ' + cards.length + ' 张卡片里剩下 ' + finalCount + ' 张';
+    },
+  };
+}
+
+// ---------- Data: six table operations ----------
+// Conditional formatting paints a grid, a pivot hops its rows into columns, a column hides
+// itself, isotypes count in people, a route grows along its line, and three dials keep one second.
+function dCellHeatmap(s, o) {
+  const cols = o.cols, rows = o.rows, vals = o.values;
+  const X0 = 372, Y0 = 362, CW = 196, CH = 88, GAP = 14;
+  const nC = cols.length, nR = rows.length;
+  dHead(s, o.title, o.sub);
+  cols.forEach((c, j) => {
+    dText(s.svg, c, X0 + j * (CW + GAP) + CW / 2, Y0 - 26, { size: 22, weight: 600, anchor: 'middle', fill: MUTE });
+  });
+  rows.forEach((r, i) => {
+    dText(s.svg, r, X0 - 28, Y0 + i * (CH + GAP) + CH / 2 + 10, { size: 25, weight: 700, anchor: 'end', fill: INK });
+  });
+  const flat = vals.flat();
+  const vmax = Math.max.apply(null, flat), vmin = Math.min.apply(null, flat);
+  let hotI = 0, hotJ = 0;
+  vals.forEach((row, i) => row.forEach((v, j) => { if (v === vmax) { hotI = i; hotJ = j; } }));
+  const cells = vals.map((row, i) => row.map((v, j) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const rect = svg('rect', g, { x: 0, y: 0, width: CW, height: CH, rx: 10, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.34)', 'stroke-width': 2.4 });
+    const t = svg('text', g, { x: CW / 2, y: CH / 2 + 11, 'font-family': 'Archivo', 'font-size': 30, 'font-weight': 700, fill: INK, 'text-anchor': 'middle' });
+    t.textContent = v;
+    sa(g, 'transform', 'translate(' + (X0 + j * (CW + GAP)) + ',' + (Y0 + i * (CH + GAP)) + ')');
+    const norm = vmax === vmin ? 0 : (v - vmin) / (vmax - vmin);
+    return { g: g, rect: rect, t: t, target: mixc('#FFFFFF', INK, norm * 0.42), hot: i === hotI && j === hotJ };
+  }));
+  // the scale key
+  const keyY = Y0 + nR * (CH + GAP) + 26;
+  dText(s.svg, '条件格式', X0 - 28, keyY + 26, { size: 21, weight: 600, anchor: 'end', fill: MUTE });
+  for (let k = 0; k < 6; k++) {
+    svg('rect', s.svg, { x: X0 + k * 44, y: keyY, width: 40, height: 26, rx: 5, fill: mixc('#FFFFFF', INK, (k / 5) * 0.42), stroke: 'rgba(11,15,20,0.18)', 'stroke-width': 1.5 });
+  }
+  dText(s.svg, '低', X0 - 6, keyY + 21, { size: 18, weight: 500, fill: MUTE });
+  dText(s.svg, '高', X0 + 6 * 44 + 4, keyY + 21, { size: 18, weight: 500, fill: MUTE });
+  const note = dText(s.svg, '', X0 - 28, keyY + 92, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      cells.forEach((row, i) => row.forEach((c, j) => {
+        const st = 0.25 + (i + j) * 0.075;
+        const f = clamp(tw(lt, st, st + 0.4));
+        sa(c.g, 'opacity', clamp(tw(lt, st, st + 0.12)).toFixed(3));
+        sa(c.rect, 'fill', mixc('#FFFFFF', c.target, f));
+        if (c.hot) {
+          const g = clamp(tw(lt, 2.35, 2.7, E.outBack));
+          sa(c.rect, 'fill', mixc(c.target, ACC, clamp(g)));
+          sa(c.rect, 'stroke', mixc('rgba(11,15,20,0.34)', ACC, clamp(g)));
+          sa(c.rect, 'stroke-width', (2 + 1.6 * clamp(g)).toFixed(2));
+        }
+      }));
+      sa(note, 'opacity', tw(lt, 2.5, 2.8).toFixed(3));
+      note.textContent = nR + ' 行 × ' + nC + ' 列 · 值越大铺色越深 · 最高的一格用黄绿';
+    },
+  };
+}
+
+// a pivot table: the rows hop over and become the columns
+function dPivotHop(s, o) {
+  const rows = o.rows, cols = o.cols, vals = o.values;
+  const X0 = 656, Y0 = 386, CW = 226, CH = 92, GAP = 14;
+  const nC = cols.length, nR = rows.length;
+  dHead(s, o.title, o.sub);
+  // the definition chips, in one row above the table
+  const defs = [['行', o.rowField || '季度'], ['列', o.colField || '区域'], ['值', o.valField || '营收']];
+  const defsG = [];
+  defs.forEach((d, i) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    svg('rect', g, { x: 0, y: 0, width: 186, height: 50, rx: 25, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.28)', 'stroke-width': 2.2 });
+    const k = svg('text', g, { x: 24, y: 33, 'font-family': 'Archivo', 'font-size': 21, 'font-weight': 700, fill: MUTE });
+    k.textContent = d[0];
+    const v = svg('text', g, { x: 56, y: 34, 'font-family': 'JBM', 'font-size': 23, 'font-weight': 700, fill: INK });
+    v.textContent = d[1];
+    sa(g, 'transform', 'translate(' + (132 + i * 200) + ',' + (Y0 - 168) + ')');
+    defsG.push(g);
+  });
+  // the column field chips land on top
+  const chips = cols.map((c, j) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    svg('rect', g, { x: 0, y: 0, width: CW, height: 46, rx: 10, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.28)', 'stroke-width': 2 });
+    const t = svg('text', g, { x: CW / 2, y: 31, 'font-family': 'JBM', 'font-size': 24, 'font-weight': 700, fill: INK, 'text-anchor': 'middle' });
+    t.textContent = c;
+    sa(g, 'transform', 'translate(' + (X0 + j * (CW + GAP)) + ',' + (Y0 - 58) + ')');
+    return { g: g };
+  });
+  // the row field chips land on the left
+  const rowChips = rows.map((r, i) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    svg('rect', g, { x: 0, y: 0, width: 150, height: CH, rx: 10, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.28)', 'stroke-width': 2 });
+    const t = svg('text', g, { x: 75, y: CH / 2 + 9, 'font-family': 'JBM', 'font-size': 24, 'font-weight': 700, fill: INK, 'text-anchor': 'middle' });
+    t.textContent = r;
+    sa(g, 'transform', 'translate(' + (X0 - 164) + ',' + (Y0 + i * (CH + GAP)) + ')');
+    return { g: g };
+  });
+  // the pivot cells count up
+  const flat = vals.flat();
+  const vmax = Math.max.apply(null, flat);
+  const cells = vals.map((row, i) => row.map((v, j) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const rect = svg('rect', g, { x: 0, y: 0, width: CW, height: CH, rx: 10, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.34)', 'stroke-width': 2.4 });
+    const t = svg('text', g, { x: CW / 2, y: CH / 2 + 11, 'font-family': 'Archivo', 'font-size': 32, 'font-weight': 700, fill: INK, 'text-anchor': 'middle' });
+    t.textContent = '0';
+    sa(g, 'transform', 'translate(' + (X0 + j * (CW + GAP)) + ',' + (Y0 + i * (CH + GAP)) + ')');
+    return { g: g, rect: rect, t: t, v: v, hot: v === vmax };
+  }));
+  const note = dText(s.svg, '', X0 - 164, Y0 + nR * (CH + GAP) + 40, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      defsG.forEach((g, i) => {
+        const st = 0.15 + i * 0.16;
+        const app = clamp(tw(lt, st, st + 0.3));
+        sa(g, 'opacity', app.toFixed(3));
+        sa(g, 'transform', 'translate(' + (132 + i * 200) + ',' + (Y0 - 168) + ') scale(' + (0.9 + 0.1 * app).toFixed(3) + ')');
+      });
+      chips.forEach((c, j) => {
+        const st = 0.85 + j * 0.13;
+        const u = clamp(tw(lt, st, st + 0.36, E.outBack));
+        sa(c.g, 'opacity', clamp(tw(lt, st, st + 0.1)).toFixed(3));
+        sa(c.g, 'transform', 'translate(' + (X0 + j * (CW + GAP)) + ',' + (Y0 - 58 - 26 * (1 - u)) + ') scale(' + (0.9 + 0.1 * u).toFixed(3) + ')');
+      });
+      rowChips.forEach((c, i) => {
+        const st = 1.45 + i * 0.13;
+        const u = clamp(tw(lt, st, st + 0.36, E.outBack));
+        sa(c.g, 'opacity', clamp(tw(lt, st, st + 0.1)).toFixed(3));
+        sa(c.g, 'transform', 'translate(' + (X0 - 164 - 26 * (1 - u)) + ',' + (Y0 + i * (CH + GAP)) + ') scale(' + (0.9 + 0.1 * u).toFixed(3) + ')');
+      });
+      cells.forEach((row, i) => row.forEach((c, j) => {
+        const st = 1.85 + i * 0.1 + j * 0.05;
+        const u = clamp(tw(lt, st, st + 0.45));
+        sa(c.g, 'opacity', clamp(tw(lt, st, st + 0.1)).toFixed(3));
+        c.t.textContent = Math.round(c.v * u);
+        if (c.hot) {
+          const g = clamp(tw(lt, st + 0.5, st + 0.8, E.outBack));
+          sa(c.rect, 'fill', mixc('#FFFFFF', ACC, clamp(g)));
+          sa(c.rect, 'stroke', mixc('rgba(11,15,20,0.34)', ACC, clamp(g)));
+          sa(c.rect, 'stroke-width', (2 + 1.6 * clamp(g)).toFixed(2));
+        }
+      }));
+      sa(note, 'opacity', tw(lt, 2.6, 2.9).toFixed(3));
+      note.textContent = nR + ' 个' + (o.rowField || '行') + ' × ' + nC + ' 个' + (o.colField || '列') + ' · 汇总成一张透视表';
+    },
+  };
+}
+
+// a column hides itself: the rest of the table does not move
+function dHiddenColumns(s, o) {
+  const cols = o.cols, rows = o.rows, hide = o.hide || [];
+  const X0 = 132, Y0 = 396, CW = 250, GAP = 16, RH = 84;
+  const nC = cols.length, nR = rows.length;
+  dHead(s, o.title, o.sub);
+  // the field chips at the top
+  const chips = cols.map((c, j) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const rect = svg('rect', g, { x: 0, y: 0, width: CW, height: 54, rx: 12, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.34)', 'stroke-width': 2.4 });
+    const t = svg('text', g, { x: CW / 2, y: 36, 'font-family': 'JBM', 'font-size': 24, 'font-weight': 700, fill: INK, 'text-anchor': 'middle' });
+    t.textContent = c;
+    sa(g, 'transform', 'translate(' + (X0 + j * (CW + GAP)) + ',' + (Y0 - 74) + ')');
+    return { g: g, rect: rect, t: t, hid: hide.indexOf(j) >= 0 };
+  });
+  // the columns themselves, clipped so a hidden one folds away
+  let uid = 0;
+  const colsG = cols.map((c, j) => {
+    const cid = 'hidcol' + (uid++);
+    const cp = svg('clipPath', s.svg, { id: cid });
+    const cr = svg('rect', cp, { x: X0 + j * (CW + GAP), y: Y0 - 6, width: CW, height: nR * (RH + GAP) + 12 });
+    const g = svg('g', s.svg, { opacity: 0, 'clip-path': 'url(#' + cid + ')' });
+    svg('rect', g, { x: X0 + j * (CW + GAP), y: Y0 - 6, width: CW, height: nR * (RH + GAP) + 12, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.32)', 'stroke-width': 2.4 });
+    rows.forEach((r, i) => {
+      const yy = Y0 + i * (RH + GAP);
+      svg('rect', g, { x: X0 + j * (CW + GAP), y: yy, width: CW, height: RH, rx: 10, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.28)', 'stroke-width': 2.2 });
+      const t = svg('text', g, { x: X0 + j * (CW + GAP) + CW / 2, y: yy + RH / 2 + 10, 'font-family': 'Archivo', 'font-size': 28, 'font-weight': 700, fill: INK, 'text-anchor': 'middle' });
+      t.textContent = r[j];
+    });
+    return { g: g, clip: cr, cid: cid, hid: hide.indexOf(j) >= 0 };
+  });
+  // the place a hidden column used to take, marked out so the gap reads as hidden
+  const ghosts = hide.map((j) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    svg('rect', g, {
+      x: X0 + j * (CW + GAP), y: Y0 - 6, width: CW, height: nR * (RH + GAP) + 12, rx: 10,
+      fill: 'none', stroke: 'rgba(11,15,20,0.28)', 'stroke-width': 2, 'stroke-dasharray': '9 9',
+    });
+    const t = svg('text', g, {
+      x: X0 + j * (CW + GAP) + CW / 2, y: Y0 - 30, 'font-family': 'JBM', 'font-size': 22,
+      'font-weight': 600, fill: MUTE, 'text-anchor': 'middle',
+    });
+    t.textContent = '已隐藏';
+    return { g: g, j: j };
+  });
+  // the kept column keeps the accent: it is the one that stays
+  const keep = hide.indexOf(0) >= 0 ? 1 : 0;
+  const note = dText(s.svg, '', X0, Y0 + nR * (RH + GAP) + 54, { size: 25, weight: 600, fill: MUTE });
+  const counter = dText(s.svg, '', X0 + nC * (CW + GAP) - 20, Y0 + nR * (RH + GAP) + 54, { size: 26, weight: 700, fill: MUTE, anchor: 'end' });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      chips.forEach((c, j) => {
+        const st = 0.15 + j * 0.1;
+        const app = clamp(tw(lt, st, st + 0.3));
+        sa(c.g, 'opacity', app.toFixed(3));
+        if (c.hid) {
+          const k = clamp(tw(lt, 1.35 + hide.indexOf(j) * 0.28, 1.72 + hide.indexOf(j) * 0.28));
+          sa(c.g, 'opacity', (app * (1 - k)).toFixed(3));
+          sa(c.t, 'fill', mixc(INK, 'rgba(11,15,20,0.28)', k));
+        }
+        if (j === keep) {
+          sa(c.rect, 'stroke', ACC);
+          sa(c.rect, 'stroke-width', '3');
+          sa(c.t, 'fill', INK);
+        }
+      });
+      colsG.forEach((c, j) => {
+        const st = 0.25 + j * 0.1;
+        const app = clamp(tw(lt, st, st + 0.32));
+        sa(c.g, 'opacity', app.toFixed(3));
+        if (c.hid) {
+          const k = clamp(tw(lt, 1.35 + hide.indexOf(j) * 0.28, 1.72 + hide.indexOf(j) * 0.28));
+          const w = CW * (1 - k);
+          sa(c.clip, 'width', w.toFixed(1));
+          sa(c.clip, 'x', (X0 + j * (CW + GAP) + (CW - w) / 2).toFixed(1));
+        }
+      });
+      ghosts.forEach((gh, i) => {
+        const st = 1.35 + hide.indexOf(gh.j) * 0.28;
+        const u = clamp(tw(lt, st, st + 0.35));
+        sa(gh.g, 'opacity', (u * 0.9).toFixed(3));
+      });
+      const shown = nC - hide.length;
+      counter.textContent = '显示 ' + shown + ' / ' + nC + ' 列';
+      sa(counter, 'opacity', tw(lt, 2.1, 2.4).toFixed(3));
+      sa(note, 'opacity', tw(lt, 2.3, 2.6).toFixed(3));
+      note.textContent = '把 ' + hide.length + ' 列折起来 · 第一列固定不动';
+    },
+  };
+}
+
+// isotypes: one icon is one unit, so the count is the length of the row
+function dIsotypeCount(s, o) {
+  const rows = o.rows, unit = o.unit || 1000;
+  const X0 = 360, Y0 = 372, STEP = 74, ICON = 52, RH = 152;
+  dHead(s, o.title, o.sub);
+  let best = 0;
+  rows.forEach((r, i) => { if (r[1] > rows[best][1]) best = i; });
+  const max = rows[best][1];
+  const groups = rows.map((r, i) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const lab = svg('text', g, { x: -40, y: 40, 'font-family': 'JBM', 'font-size': 27, 'font-weight': 700, fill: INK, 'text-anchor': 'end' });
+    lab.textContent = r[0];
+    const val = svg('text', g, { x: -40, y: 76, 'font-family': 'Archivo', 'font-size': 22, 'font-weight': 600, fill: MUTE, 'text-anchor': 'end' });
+    val.textContent = (r[1] * unit).toLocaleString('en-US');
+    const icons = [];
+    for (let k = 0; k < r[1]; k++) {
+      const ig = svg('g', g, { opacity: 0 });
+      svg('circle', ig, { cx: ICON / 2, cy: 16, r: 15, fill: i === best ? ACC : INK });
+      svg('path', ig, { d: 'M 4 66 A 22 22 0 0 1 48 66 Z', fill: i === best ? ACC : INK });
+      sa(ig, 'transform', 'translate(' + (k * STEP) + ',0)');
+      icons.push(ig);
+    }
+    sa(g, 'transform', 'translate(' + X0 + ',' + (Y0 + i * RH) + ')');
+    return { g: g, icons: icons, i: i };
+  });
+  const note = dText(s.svg, '', X0, Y0 + rows.length * RH + 66, { size: 25, weight: 600, fill: MUTE });
+  const unitLab = dText(s.svg, '1 个图标 = ' + unit.toLocaleString('en-US') + ' 人', X0, Y0 - 42, { size: 22, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      groups.forEach((gr, i) => {
+        const st = 0.2 + i * 0.16;
+        const app = clamp(tw(lt, st, st + 0.3));
+        sa(gr.g, 'opacity', app.toFixed(3));
+        gr.icons.forEach((ig, k) => {
+          const s2 = st + 0.35 + k * 0.045;
+          const u = clamp(tw(lt, s2, s2 + 0.26, E.outBack));
+          sa(ig, 'opacity', clamp(tw(lt, s2, s2 + 0.06)).toFixed(3));
+          sa(ig, 'transform', 'translate(' + (k * STEP) + ',0) scale(' + (0.3 + 0.7 * u).toFixed(3) + ')');
+        });
+      });
+      sa(unitLab, 'opacity', tw(lt, 0.1, 0.35).toFixed(3));
+      sa(note, 'opacity', tw(lt, 2.5, 2.8).toFixed(3));
+      note.textContent = '一共 ' + rows.length + ' 组 · 最多的一组 ' + max + ' 个图标，用黄绿';
+    },
+  };
+}
+
+// a route grows along its line; the interchange is the one thing the accent marks
+function dNetworkDraw(s, o) {
+  const lines = o.lines;
+  const X0 = 190, X1 = 1730, Y0 = 330, Y1 = 830;
+  const px = (v) => X0 + (v / 100) * (X1 - X0);
+  const py = (v) => Y1 - (v / 100) * (Y1 - Y0);
+  dHead(s, o.title, o.sub);
+  // walk a polyline and return the point at a fraction of its length
+  const walk = (pts, f) => {
+    const segs = [];
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const l = Math.hypot(px(pts[i][0]) - px(pts[i - 1][0]), py(pts[i][1]) - py(pts[i - 1][1]));
+      segs.push(l);
+      total += l;
+    }
+    let want = total * f;
+    for (let i = 0; i < segs.length; i++) {
+      if (want <= segs[i] || i === segs.length - 1) {
+        const u = segs[i] ? want / segs[i] : 0;
+        return [px(pts[i][0]) + (px(pts[i + 1][0]) - px(pts[i][0])) * u,
+                py(pts[i][1]) + (py(pts[i + 1][1]) - py(pts[i][1])) * u];
+      }
+      want -= segs[i];
+    }
+    return [px(pts[pts.length - 1][0]), py(pts[pts.length - 1][1])];
+  };
+  const paths = lines.map((L, i) => {
+    const pts = L.pts.map((p) => [px(p[0]), py(p[1])]);
+    let len = 0;
+    for (let k = 1; k < pts.length; k++) len += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+    const path = svg('path', s.svg, { d: pathOf(pts), fill: 'none', stroke: INK, 'stroke-width': 7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: 0 });
+    const lab = svg('text', s.svg, { x: px(L.pts[L.pts.length - 1][0]) + 16, y: py(L.pts[L.pts.length - 1][1]) + 8, 'font-family': 'Archivo', 'font-size': 24, 'font-weight': 700, fill: MUTE, opacity: 0 });
+    lab.textContent = L.name;
+    return { path: path, lab: lab, len: len, i: i };
+  });
+  const stations = o.stations.map((st) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const c = svg('circle', g, { cx: 0, cy: 0, r: st[3] ? 16 : 11, fill: st[3] ? ACC : '#FFFFFF', stroke: st[3] ? ACC : INK, 'stroke-width': st[3] ? 6 : 4 });
+    const t = svg('text', g, { x: 0, y: st[3] ? -32 : 38, 'font-family': 'JBM', 'font-size': 21, 'font-weight': 600, fill: INK, 'text-anchor': 'middle' });
+    t.textContent = st[2] || '';
+    sa(g, 'transform', 'translate(' + px(st[0]) + ',' + py(st[1]) + ')');
+    return { g: g, c: c, t: t, st: st };
+  });
+  // the key at the bottom: how many stations each line carries
+  const legend = lines.map((L, i) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    svg('line', g, { x1: 0, y1: 0, x2: 46, y2: 0, stroke: INK, 'stroke-width': 6, 'stroke-linecap': 'round' });
+    const t = svg('text', g, { x: 60, y: 8, 'font-family': 'Archivo', 'font-size': 24, 'font-weight': 700, fill: INK });
+    t.textContent = L.name;
+    const n = stations.filter((s2) => s2.st[5] === i).length;
+    const t2 = svg('text', g, { x: 60, y: 38, 'font-family': 'JBM', 'font-size': 21, 'font-weight': 600, fill: MUTE });
+    t2.textContent = n + ' 站';
+    sa(g, 'transform', 'translate(' + (X0 + i * 300) + ',900)');
+    return { g: g };
+  });
+  const note = dText(s.svg, '', X0, 1000, { size: 25, weight: 600, fill: MUTE });
+  const stTimes = stations.map((s2) => s2.st[4]);
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      paths.forEach((p, i) => {
+        const st = 0.2 + i * 0.42;
+        const u = clamp(tw(lt, st, st + 0.75, E.inOutCubic));
+        sa(p.path, 'opacity', '1');
+        sa(p.path, 'stroke-dasharray', p.len.toFixed(1));
+        sa(p.path, 'stroke-dashoffset', (p.len * (1 - u)).toFixed(1));
+        sa(p.lab, 'opacity', clamp(tw(lt, st + 0.6, st + 0.9)).toFixed(3));
+      });
+      stations.forEach((s2, i) => {
+        const u = clamp(tw(lt, stTimes[i], stTimes[i] + 0.3, E.outBack));
+        sa(s2.g, 'opacity', u > 0 ? clamp(u).toFixed(3) : '0');
+        sa(s2.c, 'r', ((s2.st[3] ? 15 : 11) * (0.3 + 0.7 * u)).toFixed(2));
+      });
+      legend.forEach((l, i) => {
+        const st = 1.6 + i * 0.2;
+        sa(l.g, 'opacity', clamp(tw(lt, st, st + 0.35)).toFixed(3));
+      });
+      sa(note, 'opacity', tw(lt, 2.5, 2.8).toFixed(3));
+      note.textContent = lines.length + ' 条线路依次长出来 · 换乘站用黄绿';
+    },
+  };
+}
+
+// three dials, three zones, one second
+function dOneClock(s, o) {
+  const zones = o.zones;
+  const R = 148, CY = 520;
+  const dials = zones.map((z, i) => {
+    const cx = 960 + (i - (zones.length - 1) / 2) * 540;
+    const g = svg('g', s.svg, { opacity: 0 });
+    svg('circle', g, { cx: 0, cy: 0, r: R, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.3)', 'stroke-width': 2.5 });
+    for (let k = 0; k < 12; k++) {
+      const a = 270 + (k / 12) * 360;
+      const [x1, y1] = gPolar(0, 0, R - 14, a);
+      const [x2, y2] = gPolar(0, 0, R - (k % 3 === 0 ? 30 : 22), a);
+      svg('line', g, { x1: x1, y1: y1, x2: x2, y2: y2, stroke: INK, 'stroke-width': k % 3 === 0 ? 4 : 2.4, 'stroke-linecap': 'round' });
+    }
+    const hour = svg('line', g, { x1: 0, y1: 0, x2: 0, y2: -R * 0.5, stroke: INK, 'stroke-width': 9, 'stroke-linecap': 'round' });
+    const min = svg('line', g, { x1: 0, y1: 0, x2: 0, y2: -R * 0.74, stroke: INK, 'stroke-width': 6, 'stroke-linecap': 'round' });
+    const sec = svg('line', g, { x1: 0, y1: 0, x2: 0, y2: -R * 0.84, stroke: ACC, 'stroke-width': 4, 'stroke-linecap': 'round' });
+    svg('circle', g, { cx: 0, cy: 0, r: 9, fill: INK });
+    const name = svg('text', g, { x: 0, y: R + 58, 'font-family': 'Archivo', 'font-size': 27, 'font-weight': 700, fill: INK, 'text-anchor': 'middle' });
+    name.textContent = z[0];
+    const time = svg('text', g, { x: 0, y: R + 96, 'font-family': 'JBM', 'font-size': 24, 'font-weight': 600, fill: MUTE, 'text-anchor': 'middle' });
+    time.textContent = z[1];
+    sa(g, 'transform', 'translate(' + cx + ',' + CY + ')');
+    return { g: g, cx: cx, hour: hour, min: min, sec: sec, z: z };
+  });
+  const note = dText(s.svg, '', 190, 940, { size: 25, weight: 600, fill: MUTE });
+  const one = dText(s.svg, '', 960, 300, { size: 26, weight: 700, fill: MUTE, anchor: 'middle' });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      one.textContent = '同一秒 · 同一根秒针';
+      sa(one, 'opacity', tw(lt, 0.1, 0.4).toFixed(3));
+      dials.forEach((d, i) => {
+        const st = 0.15 + i * 0.16;
+        const app = clamp(tw(lt, st, st + 0.3));
+        sa(d.g, 'opacity', app.toFixed(3));
+        const h0 = d.z[2] * 30 + d.z[3] * 0.5;
+        const m0 = d.z[3] * 6;
+        const hs = settle(tw(lt, st + 0.2, st + 0.8), 0, h0, 18, 0.55);
+        const ms = settle(tw(lt, st + 0.2, st + 0.8), 0, m0, 26, 0.55);
+        const [hx, hy] = gPolar(0, 0, R * 0.5, 270 + hs);
+        const [mx, my] = gPolar(0, 0, R * 0.74, 270 + ms);
+        sa(d.hour, 'x2', hx.toFixed(1));
+        sa(d.hour, 'y2', hy.toFixed(1));
+        sa(d.min, 'x2', mx.toFixed(1));
+        sa(d.min, 'y2', my.toFixed(1));
+        // the same second sweeps across all three dials
+        const sdeg = 360 * clamp(tw(lt, 1.1, 3.4, E.lin));
+        const [sx, sy] = gPolar(0, 0, R * 0.84, 270 + sdeg);
+        sa(d.sec, 'x2', sx.toFixed(1));
+        sa(d.sec, 'y2', sy.toFixed(1));
+        sa(d.sec, 'opacity', clamp(tw(lt, 1.05, 1.2)).toFixed(3));
+      });
+      sa(note, 'opacity', tw(lt, 2.6, 2.9).toFixed(3));
+      note.textContent = zones.length + ' 个时区 · 时针分针各自不同，秒针却指着同一处';
+    },
+  };
+}
+
 const DATA = {
   barRace: dBarRace,
   slopePair: dSlopePair,
@@ -6727,6 +8331,27 @@ const DATA = {
   diverging: dDiverging,
   bumpChart: dBumpChart,
   stackedArea: dStackedArea,
+  arraySort: dArraySort,
+  arrayGroup: dArrayGroup,
+  oscilloscope: dOscilloscope,
+  gaugeNeedle: dGaugeNeedle,
+  gaugeTape: dGaugeTape,
+  timelineTravel: dTimelineTravel,
+  brakeLock: dBrakeLock,
+  scatterBubble: dScatterBubble,
+  beeswarm: dBeeswarm,
+  sankey: dSankey,
+  stripes: dStripes,
+  mapDots: dMapDots,
+  gapDial: dGapDial,
+  diagramCascade: dDiagramCascade,
+  typeFilter: dTypeFilter,
+  cellHeatmap: dCellHeatmap,
+  pivotHop: dPivotHop,
+  hiddenColumns: dHiddenColumns,
+  isotypeCount: dIsotypeCount,
+  networkDraw: dNetworkDraw,
+  oneClock: dOneClock,
 };
 
 // Data: a chart clip. The ground is the light ground of the palette board, the marks are the dark
