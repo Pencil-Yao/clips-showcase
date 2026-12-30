@@ -3,7 +3,7 @@ import EffectRow from './components/EffectRow'
 import { blocks, categories, clips } from './data/effects'
 import { contactSheet } from './lib/paths'
 
-// three categories: words / data / combine
+// four categories: words / data / focus / combine
 export default function App() {
   const [cat, setCat] = useState(categories[0].id)
   const [query, setQuery] = useState('')
@@ -68,7 +68,7 @@ export default function App() {
         setCat(targetOf(raw.slice(4)).cat)
         return
       }
-      const m = raw.match(/^(words|data|combine)/)
+      const m = raw.match(/^(words|data|focus|combine)/)
       if (m) {
         setCat(m[1])
         return
@@ -249,7 +249,7 @@ export default function App() {
         </main>
 
         <footer className="footer">
-          <span>clips/showcase — one clip per row, grouped by words / data / combine</span>
+          <span>clips/showcase — one clip per row, grouped by words / data / focus / combine</span>
           <span>配色取自 配色板.jpg · 深黑 #0B0F14 / 浅灰蓝 #F6F8FE / 黄绿 #C6FF3D</span>
         </footer>
       </div>

@@ -114,13 +114,16 @@ CATEGORY_DEFS = [
     ('data', 'Data', '数据图表',
      '浅底墨线的一组图：每一段只做一个动作——图表有反超、重排、重标、排名、构成、散点、分布、流向与条纹，数组有排序与分组，仪表有示波、扫针、滚带、时间轴与准星。',
      ['data']),
+    ('focus', 'Focus', '重点突出',
+     '注意力在动的一段段：扫描线逐块锁定、光带往复扫读、一个选项反黑而其余退场、药丸不动内容穿过、聚光显影、一笔点睛。',
+     ['focus']),
     ('combine', 'Combine', '其他组合类',
      '把界面、图形、案例片和镜头组合起来的效果：时间线、环轨、曲线、落版、倒放……',
      None),
 ]
 categories = []
 for cid, title, name, blurb, want in CATEGORY_DEFS:
-    members = [b for b in blocks if (want is None and b['id'] not in ('words', 'data')) or (want is not None and b['id'] in want)]
+    members = [b for b in blocks if (want is None and b['id'] not in ('words', 'data', 'focus')) or (want is not None and b['id'] in want)]
     rows_c = [r for r in rows if r['blockDir'] in [b['id'] for b in members]]
     if not rows_c:
         continue

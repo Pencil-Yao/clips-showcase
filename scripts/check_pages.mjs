@@ -22,6 +22,9 @@ out.steps.push({ at: 'words', rows: await rows(), pagers: await pagers(), hash: 
 await page.locator('.nav-link', { hasText: 'Data' }).click();
 await page.waitForTimeout(500);
 out.steps.push({ at: 'data', rows: await rows(), pagers: await pagers(), hash: await hash() });
+await page.locator('.nav-link', { hasText: 'Focus' }).click();
+await page.waitForTimeout(500);
+out.steps.push({ at: 'focus', rows: await rows(), pagers: await pagers(), hash: await hash() });
 await page.locator('.nav-link', { hasText: 'Combine' }).click();
 await page.waitForTimeout(500);
 out.steps.push({ at: 'combine', rows: await rows(), pagers: await pagers(), hash: await hash() });

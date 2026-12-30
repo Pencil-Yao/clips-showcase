@@ -7890,6 +7890,479 @@ function dTypeFilter(s, o) {
   };
 }
 
+// ---------- Focus: attention moves, and one thing holds it ----------
+// A scan line locks a block and names it, a light band reads a page, one chip takes the light
+// while the rest step back, a pill stays put while the list goes through it, a spotlight opens
+// on one corner, a marker underlines the word that matters.
+// The ground is the light ground of the palette board; the accent marks exactly one thing:
+// whatever is holding the attention at that moment.
+
+// a scan line walks down a page; every block it passes gets bracketed and labelled
+function dFocusBracket(s, o) {
+  const blocks = o.blocks;
+  const T0 = o.scanStart != null ? o.scanStart : 0.35;
+  const T1 = o.scanEnd != null ? o.scanEnd : 3.4;
+  const Y0 = -70, Y1 = 990;
+  dHead(s, o.title, o.sub);
+  const cards = blocks.map((b) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    svg('rect', g, { x: b.x, y: b.y, width: b.w, height: b.h, rx: 12, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.3)', 'stroke-width': 2.4 });
+    const t = svg('text', g, { x: b.x + 24, y: b.y + b.h / 2 + 10, 'font-family': 'Archivo', 'font-size': 27, 'font-weight': 700, fill: INK });
+    t.textContent = b.head;
+    const t2 = svg('text', g, { x: b.x + b.w - 24, y: b.y + b.h / 2 + 9, 'font-family': 'JBM', 'font-size': 22, 'font-weight': 500, fill: MUTE, anchor: 'end' });
+    t2.textContent = b.detail;
+    return { g: g, b: b };
+  });
+  // four corner brackets, drawn once and moved onto their block
+  const ARM = 42;
+  const CORNERS = [
+    { dx: -1, dy: -1, d: 'M 1 ' + ARM + ' L 1 1 L ' + ARM + ' 1' },
+    { dx: 1, dy: -1, d: 'M 1 1 L ' + ARM + ' 1 L ' + ARM + ' ' + ARM },
+    { dx: 1, dy: 1, d: 'M ' + ARM + ' 1 L ' + ARM + ' ' + ARM + ' L 1 ' + ARM },
+    { dx: -1, dy: 1, d: 'M ' + ARM + ' ' + ARM + ' L 1 ' + ARM + ' L 1 1' },
+  ];
+  const marks = blocks.map((b) => {
+    const cs = CORNERS.map((c) => {
+      const g = svg('g', s.svg, { opacity: 0 });
+      svg('path', g, { d: c.d, fill: 'none', stroke: ACC, 'stroke-width': 4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+      return { g: g, c: c };
+    });
+    // the label that names the block
+    const tag = svg('g', s.svg, { opacity: 0 });
+    svg('rect', tag, { x: 0, y: 0, width: 220, height: 48, rx: 8, fill: INK });
+    const tt = svg('text', tag, { x: 16, y: 32, 'font-family': 'JBM', 'font-size': 22, 'font-weight': 700, fill: '#FFFFFF' });
+    // the label sits under its own block, or above it when there is no room below
+    const below = b.y + b.h + 14 + 48 < 1000;
+    const lx = b.x + b.w / 2 - 110;
+    const ly = below ? b.y + b.h + 14 : b.y - 14 - 48;
+    sa(tag, 'transform', 'translate(' + lx.toFixed(1) + ',' + ly.toFixed(1) + ')');
+    return { cs: cs, tag: tag, tt: tt, b: b, ly: ly, lx: lx };
+  });
+  // the scan line
+  const line = svg('line', s.svg, { x1: 120, y1: Y0, x2: 1800, y2: Y0, stroke: ACC, 'stroke-width': 2.5, opacity: 0 });
+  const halo = svg('line', s.svg, { x1: 120, y1: Y0, x2: 1800, y2: Y0, stroke: ACC, 'stroke-width': 14, opacity: 0 });
+  // the counter in the top right
+  const counter = dText(s.svg, '00 / 0' + blocks.length, 1800, 236, { family: 'Archivo', size: 26, weight: 700, fill: MUTE, anchor: 'end' });
+  const scanLabel = dText(s.svg, 'SCAN', 120, 236, { family: 'JBM', size: 22, weight: 600, fill: MUTE });
+  const note = dText(s.svg, '', 120, 990, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const u = clamp(tw(lt, T0, T1, E.lin));
+      const y = Y0 + (Y1 - Y0) * u;
+      sa(line, 'y1', y.toFixed(1));
+      sa(line, 'y2', y.toFixed(1));
+      sa(halo, 'y1', y.toFixed(1));
+      sa(halo, 'y2', y.toFixed(1));
+      sa(line, 'opacity', clamp(tw(lt, T0, T0 + 0.15)).toFixed(3));
+      sa(halo, 'opacity', (clamp(tw(lt, T0, T0 + 0.15)) * 0.16).toFixed(3));
+      let done = 0;
+      cards.forEach((c, i) => {
+        const app = clamp(tw(lt, 0.15 + i * 0.06, 0.5 + i * 0.06));
+        sa(c.g, 'opacity', app.toFixed(3));
+      });
+      marks.forEach((m, i) => {
+        const bottom = m.b.y + m.b.h;
+        // the line passes the bottom edge of the block: that is the moment it is caught
+        const fire = T0 + ((bottom - Y0) / (Y1 - Y0)) * (T1 - T0);
+        const u2 = clamp(tw(lt, fire, fire + 0.42));
+        if (u2 > 0) done++;
+        // the brackets spring in from outside and overshoot once on the way
+        const sp = settle(u2, 1.34, 1, 22, 0.42);
+        const spread = (1 - u2) * 46;
+        const scale = sp;
+        m.cs.forEach((c) => {
+          const cx = m.b.x + (c.c.dx < 0 ? 0 : m.b.w);
+          const cy = m.b.y + (c.c.dy < 0 ? 0 : m.b.h);
+          sa(c.g, 'opacity', clamp(u2 * 1.6).toFixed(3));
+          sa(c.g, 'transform',
+            'translate(' + (cx + c.c.dx * spread).toFixed(1) + ',' + (cy + c.c.dy * spread).toFixed(1) + ') ' +
+            'scale(' + scale.toFixed(3) + ',' + scale.toFixed(3) + ')');
+        });
+        // the label types itself out, one character at a time
+        const chars = m.b.head.length;
+        const n = Math.floor(clamp(tw(lt, fire + 0.34, fire + 0.34 + chars * 0.035)) * chars + 0.0001);
+        m.tt.textContent = m.b.head.slice(0, n);
+        sa(m.tag, 'opacity', clamp(tw(lt, fire + 0.3, fire + 0.42)).toFixed(3));
+      });
+      counter.textContent = String(done).padStart(2, '0') + ' / 0' + blocks.length;
+      sa(counter, 'opacity', clamp(tw(lt, 0.2, 0.4)).toFixed(3));
+      sa(scanLabel, 'opacity', clamp(tw(lt, 0.2, 0.4)).toFixed(3));
+      sa(note, 'opacity', tw(lt, 3.55, 3.85).toFixed(3));
+      note.textContent = '扫描线越过哪块，哪块就被框住并打上标签';
+    },
+  };
+}
+
+// a light band walks the page again and again; only the light moves
+function dFocusSweep(s, o) {
+  const rows = o.rows;
+  const heads = o.heads;
+  const PASSES = o.passes || 5;
+  const T0 = 0.3, T1 = o.sweepEnd != null ? o.sweepEnd : 4.4;
+  dHead(s, o.title, o.sub);
+  const DW = 1180, DH = 620;
+  const DX = 372, DY = 300;
+  const COLS = heads.length;
+  const colX = (c) => DX + 34 + c * ((DW - 68) / COLS);
+  const ROW_TOP = DY + 74, ROW_H = 66;
+  // the document
+  svg('rect', s.svg, { x: DX, y: DY, width: DW, height: DH, rx: 16, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.32)', 'stroke-width': 2.6 });
+  heads.forEach((hd, c) => {
+    dText(s.svg, hd, colX(c), DY + 46, { size: 21, weight: 700, fill: MUTE });
+  });
+  dLine(s.svg, DX + 28, DY + 58, DX + DW - 28, DY + 58, { stroke: 'rgba(11,15,20,0.24)', width: 1.6 });
+  const cells = rows.map((r, i) => {
+    const y = ROW_TOP + i * ROW_H;
+    const ts = r.map((v, c) => {
+      const e = svg('text', s.svg, { x: colX(c), y: y + 34, 'font-family': 'JBM', 'font-size': 23, 'font-weight': 500, fill: MUTE });
+      e.textContent = v;
+      return e;
+    });
+    return { ts: ts, y: y + 18 };
+  });
+  // four L brackets at the corners of the document
+  const ARM = 46;
+  const CORNERS = [
+    { dx: -1, dy: -1, d: 'M 1 ' + ARM + ' L 1 1 L ' + ARM + ' 1' },
+    { dx: 1, dy: -1, d: 'M 1 1 L ' + ARM + ' 1 L ' + ARM + ' ' + ARM },
+    { dx: 1, dy: 1, d: 'M ' + ARM + ' 1 L ' + ARM + ' ' + ARM + ' L 1 ' + ARM },
+    { dx: -1, dy: 1, d: 'M ' + ARM + ' ' + ARM + ' L 1 ' + ARM + ' L 1 1' },
+  ];
+  const brackets = CORNERS.map((c) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    svg('path', g, { d: c.d, fill: 'none', stroke: INK, 'stroke-width': 3.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+    const cx = c.dx < 0 ? DX - 12 : DX + DW + 12;
+    const cy = c.dy < 0 ? DY - 12 : DY + DH + 12;
+    sa(g, 'transform', 'translate(' + cx + ',' + cy + ')');
+    return { g: g };
+  });
+  // the light band: a bright core with a tail that follows its speed
+  const defs = svg('defs', s.svg, {});
+  const grad = svg('linearGradient', defs, { id: 'sweepGrad', x1: 0, y1: 0, x2: 0, y2: 1 });
+  svg('stop', grad, { offset: '0', 'stop-color': '#C6FF3D', 'stop-opacity': '0' });
+  svg('stop', grad, { offset: '0.55', 'stop-color': '#C6FF3D', 'stop-opacity': '0.3' });
+  svg('stop', grad, { offset: '1', 'stop-color': '#C6FF3D', 'stop-opacity': '0.75' });
+  const tail = svg('rect', s.svg, { x: DX + 8, y: DY, width: DW - 16, height: 100, fill: 'url(#sweepGrad)', opacity: 0 });
+  const core = svg('line', s.svg, { x1: DX + 8, y1: DY, x2: DX + DW - 8, y2: DY, stroke: ACC, 'stroke-width': 4, opacity: 0 });
+  const note = dText(s.svg, '', DX, 990, { size: 25, weight: 600, fill: MUTE });
+  // where the band is, as a pure function of t
+  const at = (tt) => {
+    const sp = clamp(tw(tt, T0, T1, E.lin));
+    const raw = sp * PASSES;
+    const pi = Math.min(PASSES - 1, Math.floor(raw));
+    const local = clamp((raw - pi) / 0.88);
+    const dir = pi % 2 === 0 ? 1 : -1;
+    const prog = 0.5 - Math.cos(Math.PI * local) / 2;
+    return { y: dir > 0 ? DY + 10 + prog * (DH - 20) : DY + DH - 10 - prog * (DH - 20), dir: dir };
+  };
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const app = clamp(tw(lt, 0.1, 0.45, E.outCubic));
+      brackets.forEach((b) => sa(b.g, 'opacity', app.toFixed(3)));
+      const p = at(lt);
+      const speed = Math.abs(at(lt + 0.008).y - at(lt - 0.008).y);
+      const peak = ((DH * Math.PI) / 2) / ((T1 - T0) / 0.88);
+      const tailLen = 150 * Math.pow(clamp(speed / peak), 0.75);
+      sa(tail, 'y', (p.y - tailLen).toFixed(1));
+      sa(tail, 'height', tailLen.toFixed(1));
+      sa(tail, 'opacity', (clamp(tw(lt, T0, T0 + 0.2)) * 0.55).toFixed(3));
+      sa(core, 'y1', p.y.toFixed(1));
+      sa(core, 'y2', p.y.toFixed(1));
+      sa(core, 'opacity', clamp(tw(lt, T0, T0 + 0.2)).toFixed(3));
+      // the row under the light reads bright, the rest stays quiet
+      cells.forEach((c) => {
+        const d = Math.abs(p.y - c.y);
+        const lit = Math.exp(-Math.pow(d / 26, 2)) * clamp(tw(lt, T0, T0 + 0.2));
+        c.ts.forEach((e) => sa(e, 'fill', mixc('#6E737C', INK, clamp(lit * 1.25))));
+      });
+      sa(note, 'opacity', tw(lt, 3.95, 4.25).toFixed(3));
+      note.textContent = '光带往复扫过全文 · 文档全程静止，只有光在读它';
+    },
+  };
+}
+
+// one chip takes the light: it turns ink-black, the rest step back and hold their place
+function dSelectBlackout(s, o) {
+  const items = o.items;
+  const pick = o.pick != null ? o.pick : 0;
+  const CH = 108, GAP = 26, FS = 1.9, COL = 1.6;
+  // each item is [label, width]
+  const wOf = (it) => (it.length > 2 ? it[2] : it[1]);
+  dHead(s, o.title, o.sub);
+  // three on the first row, two on the second, centred
+  const rowsOf = [items.slice(0, 3), items.slice(3)];
+  const pos = [];
+  rowsOf.forEach((r, ri) => {
+    const total = r.reduce((a, it) => a + wOf(it), 0) + GAP * (r.length - 1);
+    let x = (1920 - total) / 2;
+    r.forEach((it) => {
+      pos.push({ x: x, y: 400 + ri * (CH + GAP), w: wOf(it) });
+      x += wOf(it) + GAP;
+    });
+  });
+  const chips = items.map((it, i) => {
+    const w = wOf(it);
+    const g = svg('g', s.svg, { opacity: 0 });
+    const rect = svg('rect', g, { x: 0, y: 0, width: w, height: CH, rx: 22, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.32)', 'stroke-width': 2.4 });
+    const t = svg('text', g, { x: w / 2, y: CH / 2 + 12, 'font-family': 'JBM', 'font-size': 30, 'font-weight': 700, fill: INK, 'text-anchor': 'middle' });
+    t.textContent = it[0];
+    sa(g, 'transform', 'translate(' + pos[i].x.toFixed(1) + ',' + pos[i].y.toFixed(1) + ')');
+    return { g: g, rect: rect, t: t, i: i };
+  });
+  // one frame of press, then the chip turns black
+  const press = svg('rect', s.svg, { x: pos[pick].x, y: pos[pick].y, width: wOf(items[pick]), height: CH, rx: 22, fill: 'rgba(11,15,20,0.16)', opacity: 0 });
+  const price = svg('text', s.svg, { x: 960, y: 640, 'font-family': 'Archivo', 'font-size': 84, 'font-weight': 800, fill: ACC, 'text-anchor': 'middle', opacity: 0 });
+  const priceLab = dText(s.svg, '', 960, 692, { size: 24, weight: 600, fill: MUTE, anchor: 'middle', opacity: 0 });
+  const note = dText(s.svg, '', 120, 940, { size: 25, weight: 600, fill: MUTE });
+  const OLD = o.oldPrice || '';
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const flash = lt >= FS - 0.02 && lt < FS + 0.02 ? 1 : 0;
+      sa(press, 'opacity', flash.toFixed(3));
+      const bk = clamp(tw(lt, FS + 0.02, FS + 0.22, E.lin));
+      const pr = clamp(tw(lt, FS + 0.02, FS + 0.42));
+      const pulse = 1 + Math.sin(pr * Math.PI) * 0.045;
+      const gone = clamp(tw(lt, COL + 1.6, COL + 1.9, E.outCubic));
+      chips.forEach((c, i) => {
+        const app = clamp(tw(lt, 0.15 + i * 0.13, 0.5 + i * 0.13));
+        if (i === pick) {
+          const sc = bk > 0 ? pulse : 1;
+          sa(c.g, 'opacity', app.toFixed(3));
+          sa(c.rect, 'fill', mixc('#FFFFFF', INK, bk));
+          sa(c.rect, 'stroke', bk > 0.5 ? '#FFFFFF' : 'rgba(11,15,20,0.32)');
+          sa(c.t, 'fill', mixc(INK, '#FFFFFF', bk));
+          sa(c.g, 'transform', 'translate(' + pos[i].x.toFixed(1) + ',' + pos[i].y.toFixed(1) + ') scale(' + sc.toFixed(3) + ',' + sc.toFixed(3) + ')');
+        } else {
+          // the others step back, but they do not move
+          sa(c.g, 'opacity', (app * (1 - 0.55 * bk) * (1 - gone)).toFixed(3));
+          sa(c.rect, 'fill', '#FFFFFF');
+          sa(c.t, 'fill', MUTE);
+        }
+      });
+      // the picked chip rides up and narrows, and the price lands underneath
+      const lift = clamp(tw(lt, COL + 1.6, COL + 1.9, E.outCubic));
+      const cy = pos[pick].y + CH / 2;
+      const dy = (330 - cy) * lift;
+      const sc2 = 1 - 0.14 * lift;
+      const pc = chips[pick];
+      // it also slides to the middle, so the price below it lines up
+      const cx = (pos[pick].x + pos[pick].w / 2 + (960 - (pos[pick].x + pos[pick].w / 2)) * lift).toFixed(1);
+      sa(pc.g, 'transform', 'translate(' + (cx - pos[pick].w / 2).toFixed(1) + ',' + (pos[pick].y + dy).toFixed(1) + ') scale(' + sc2.toFixed(3) + ',' + sc2.toFixed(3) + ')');
+      sa(pc.t, 'font-size', (30 * sc2).toFixed(1));
+      const pin = clamp(tw(lt, COL + 2.1, COL + 2.35));
+      price.textContent = o.price || '';
+      sa(price, 'opacity', pin.toFixed(3));
+      priceLab.textContent = OLD ? OLD + ' → ' + (o.price || '') : '';
+      sa(priceLab, 'opacity', (pin * 0.9).toFixed(3));
+      sa(note, 'opacity', tw(lt, COL + 2.3, COL + 2.6).toFixed(3));
+      note.textContent = '选中的那一个反黑，其余淡到 18% 但位置锁死';
+    },
+  };
+}
+
+
+// a focus pill holds the middle of the list; the items go through it
+function dFocusPill(s, o) {
+  const items = o.items;
+  const n = items.length;
+  const CX = 960, CY = 520, PW = 560, PH = 96;
+  dHead(s, o.title, o.sub);
+  // the pill
+  const pill = svg('rect', s.svg, { x: CX - PW / 2, y: CY - PH / 2, width: PW, height: PH, rx: PH / 2, fill: ACC, opacity: 0 });
+  const pillEdge = svg('rect', s.svg, { x: CX - PW / 2, y: CY - PH / 2, width: PW, height: PH, rx: PH / 2, fill: 'none', stroke: 'rgba(11,15,20,0.3)', 'stroke-width': 2.4, opacity: 0 });
+  const rows = items.map((it, i) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const t = svg('text', g, { x: CX, y: 0, 'font-family': 'JBM', 'font-size': 34, 'font-weight': 700, fill: INK, 'text-anchor': 'middle' });
+    t.textContent = it;
+    const s2 = svg('text', g, { x: CX, y: 0, 'font-family': 'JBM', 'font-size': 21, 'font-weight': 500, fill: MUTE, 'text-anchor': 'middle' });
+    s2.textContent = o.subs ? o.subs[i] : '';
+    return { g: g, t: t, s2: s2, i: i };
+  });
+  const note = dText(s.svg, '', 120, 900, { size: 25, weight: 600, fill: MUTE });
+  // one notch per item; the list steps up one notch at a time
+  const STEP = 108;
+  const startY = CY + STEP * 2;
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const cycle = o.cycle || 0.8;
+      // the list steps up: it moves fast at the start of a beat and comes to a full stop
+      // before the next one. A list that never stops would blur every word it carries.
+      const k = lt / cycle;
+      const idx = Math.floor(k);
+      const frac = k - idx;
+      const eased = E.inCubic(frac);
+      const shift = (idx + eased) * STEP;
+      // while the list is on the move its words are faint, so the travel never smudges them
+      const moving = frac < 0.42 ? 0.4 : 1;
+      rows.forEach((r, i) => {
+        const y = startY - shift + i * STEP;
+        const d = Math.abs(y - CY);
+        // the distance from the middle decides size, colour and weight
+        const near = clamp(1 - d / (STEP * 2.6));
+        const app = clamp(tw(lt, 0.15 + i * 0.08, 0.45 + i * 0.08));
+        sa(r.g, 'opacity', (app * (0.16 + 0.84 * near) * moving).toFixed(3));
+        sa(r.t, 'y', y.toFixed(1));
+        sa(r.t, 'font-size', (24 + 12 * near).toFixed(1));
+        sa(r.t, 'fill', mixc(MUTE, INK, near));
+        sa(r.s2, 'y', (y + 32).toFixed(1));
+        sa(r.s2, 'opacity', (near * 0.9 * moving).toFixed(3));
+      });
+      // the pill breathes very slightly when it catches
+      const breathe = 1 + Math.sin(lt * 7) * 0.012;
+      const on = clamp(tw(lt, 0.2, 0.5));
+      sa(pill, 'opacity', on.toFixed(3));
+      sa(pillEdge, 'opacity', on.toFixed(3));
+      sa(pill, 'transform', 'translate(' + CX + ',' + CY + ') scale(1,' + breathe.toFixed(4) + ') translate(' + (-CX) + ',' + (-CY) + ')');
+      sa(pillEdge, 'transform', 'translate(' + CX + ',' + CY + ') scale(1,' + breathe.toFixed(4) + ') translate(' + (-CX) + ',' + (-CY) + ')');
+      sa(note, 'opacity', tw(lt, 3.4, 3.7).toFixed(3));
+      note.textContent = '焦点药丸不动，内容从它身上穿过 · 离中心越远越淡';
+    },
+  };
+}
+
+// a spotlight opens on one corner of the page and the rest of it comes up
+function dSpotlightReveal(s, o) {
+  const SX = o.origin ? o.origin[0] : 0.12;
+  const SY = o.origin ? o.origin[1] : 0.86;
+  const T0 = 0.4, T1 = o.revealEnd != null ? o.revealEnd : 3.4;
+  dHead(s, o.title, o.sub);
+  const blocks = o.blocks;
+  const CX = SX * 1920, CY = SY * 1080;
+  // the page under the light: blocks that start washed out and come up as the light reaches them
+  const cards = blocks.map((b) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const rect = svg('rect', g, { x: b[0], y: b[1], width: b[2], height: b[3], rx: 14, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.16)', 'stroke-width': 2 });
+    const t = svg('text', g, { x: b[0] + 26, y: b[1] + 56, 'font-family': 'Archivo', 'font-size': 30, 'font-weight': 700, fill: '#8E939C' });
+    t.textContent = b[4];
+    const t2 = svg('text', g, { x: b[0] + 26, y: b[1] + 96, 'font-family': 'JBM', 'font-size': 22, 'font-weight': 500, fill: '#AEB3BB' });
+    t2.textContent = b[5];
+    return { g: g, rect: rect, t: t, t2: t2, cx: b[0] + b[2] / 2, cy: b[1] + b[3] / 2 };
+  });
+  // the light itself: a radial glow, and a hard edge that says where the beam is
+  const defs = svg('defs', s.svg, {});
+  const grad = svg('radialGradient', defs, { id: 'spotGrad', cx: '0.5', cy: '0.5', r: '0.5' });
+  svg('stop', grad, { offset: '0', 'stop-color': '#C6FF3D', 'stop-opacity': '0.3' });
+  svg('stop', grad, { offset: '0.5', 'stop-color': '#C6FF3D', 'stop-opacity': '0.1' });
+  svg('stop', grad, { offset: '1', 'stop-color': '#C6FF3D', 'stop-opacity': '0' });
+  const beam = svg('circle', s.svg, { cx: CX, cy: CY, r: 0, fill: 'url(#spotGrad)', opacity: 0 });
+  const ring = svg('circle', s.svg, { cx: CX, cy: CY, r: 0, fill: 'none', stroke: ACC, 'stroke-width': 3, opacity: 0 });
+  const note = dText(s.svg, '', 120, 960, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      const u = clamp(tw(lt, T0, T1, E.outCubic));
+      const R = 150 + 1180 * u;
+      sa(beam, 'r', R.toFixed(1));
+      sa(ring, 'r', R.toFixed(1));
+      const on = clamp(tw(lt, T0, T0 + 0.2));
+      sa(beam, 'opacity', on.toFixed(3));
+      sa(ring, 'opacity', (on * 0.85).toFixed(3));
+      // a block is lit when the beam has reached it: the further it is, the later it comes up
+      cards.forEach((c, i) => {
+        const d = Math.hypot(c.cx - CX, c.cy - CY);
+        const lit = clamp((R - d + 120) / 240);
+        const app = clamp(tw(lt, 0.2 + i * 0.05, 0.5 + i * 0.05));
+        sa(c.g, 'opacity', app.toFixed(3));
+        sa(c.rect, 'stroke', mixc('rgba(11,15,20,0.16)', 'rgba(11,15,20,0.32)', lit));
+        sa(c.t, 'fill', mixc('#8E939C', INK, lit));
+        sa(c.t2, 'fill', mixc('#AEB3BB', '#4A4F57', lit));
+      });
+      sa(note, 'opacity', tw(lt, 3.45, 3.75).toFixed(3));
+      note.textContent = '一束光从角落匀速扩张 · 页面从暗处被点亮';
+    },
+  };
+}
+
+// a marker underlines the word that matters, drawn left to right
+function dMarkerUnderline(s, o) {
+  const title = o.title2 || o.headline || 'Make Any Design Possible';
+  const kw = o.keyword || 'Any';
+  dHead(s, o.title, o.sub);
+  // the headline, split so the keyword can be marked
+  const FZ = o.size || 108;
+  const CX = 960, CY = 470;
+  const words = title.split(' ');
+  const wi = words.indexOf(kw);
+  // measure by the engine's own metrics: draw once, then read the boxes
+  const line = dText(s.svg, '', CX, CY, { family: 'Archivo', size: FZ, weight: 800, fill: INK, anchor: 'middle' });
+  const wordsG = [];
+  const mk = (w, i) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const t = svg('text', g, { x: 0, y: 0, 'font-family': 'Archivo', 'font-size': FZ, 'font-weight': 800, fill: INK, 'text-anchor': 'middle' });
+    t.textContent = w;
+    return { g: g, t: t, i: i };
+  };
+  words.forEach((w, i) => wordsG.push(mk(w, i)));
+  // place them by their measured widths: the engine measures the real glyphs, once, on the
+  // first frame the text is drawn, so the underline always lands under the right word
+  const SPACE = FZ * 0.26;
+  const widths = wordsG.map(() => 0);
+  let placed = false;
+  const place = () => {
+    wordsG.forEach((w) => {
+      w.t.setAttribute('x', '0');
+      w.t.setAttribute('y', '0');
+    });
+    wordsG.forEach((w, i) => {
+      const len = w.t.getComputedTextLength ? w.t.getComputedTextLength() : 0;
+      widths[i] = len || FZ * 0.62 * words[i].length;
+    });
+    const total = widths.reduce((a, b) => a + b, 0) + SPACE * (words.length - 1);
+    let x = CX - total / 2;
+    wordsG.forEach((w, i) => {
+      w.x = x + widths[i] / 2;
+      x += widths[i] + SPACE;
+      sa(w.g, 'transform', 'translate(' + w.x.toFixed(1) + ',' + CY + ')');
+    });
+    placed = true;
+  };
+  // the marker: a wide, ragged stroke under the keyword
+  const kwW = 0;
+  const y0 = CY + FZ * 0.16;
+  const x0 = 0;
+  const x1 = 0;
+  const defs = svg('defs', s.svg, {});
+  const cid = 'mkClip' + (o.uid || 0);
+  const cp = svg('clipPath', defs, { id: cid });
+  const cr = svg('rect', cp, { x: 0, y: y0 - 30, width: 0, height: 66 });
+  const g = svg('g', s.svg, { opacity: 0, 'clip-path': 'url(#' + cid + ')' });
+  // two strokes of different weight: the wide one is the marker, the narrow one the ink line
+  const p1 = svg('path', g, { d: 'M 0 0 L 0 0', fill: 'none', stroke: ACC, 'stroke-width': 17, 'stroke-linecap': 'round' });
+  const p2 = svg('path', g, { d: 'M 0 0 L 0 0', fill: 'none', stroke: ACC, 'stroke-width': 9, 'stroke-linecap': 'round', opacity: 0.75 });
+  const note = dText(s.svg, '', 120, 700, { size: 25, weight: 600, fill: MUTE });
+  return {
+    update(t) {
+      const lt = t - s.t0;
+      // the glyphs have to be measured before the underline can be placed, so the title waits
+      if (!placed) place();
+      wordsG.forEach((w, i) => {
+        const app = clamp(tw(lt, 0.15 + i * 0.12, 0.5 + i * 0.12));
+        sa(w.g, 'opacity', app.toFixed(3));
+      });
+      // the pen starts a beat after the title lands and runs left to right
+      const T = 1.15;
+      const w = widths[wi];
+      const kx = wordsG[wi].x - w / 2;
+      const ky = y0;
+      const u = clamp(tw(lt, T, T + 0.5, E.outCubic));
+      const ex = kx + w * u;
+      const d1 = 'M ' + kx.toFixed(1) + ' ' + (ky + 6).toFixed(1) + ' L ' + ex.toFixed(1) + ' ' + (ky - 4).toFixed(1);
+      const d2 = 'M ' + kx.toFixed(1) + ' ' + (ky + 10).toFixed(1) + ' L ' + ex.toFixed(1) + ' ' + ky.toFixed(1);
+      sa(p1, 'd', d1);
+      sa(p2, 'd', d2);
+      sa(cr, 'x', (kx - 14).toFixed(1));
+      sa(cr, 'width', ((w + 28) * u).toFixed(1));
+      sa(g, 'opacity', clamp(tw(lt, T - 0.02, T + 0.06)).toFixed(3));
+      sa(note, 'opacity', tw(lt, 2.6, 2.9).toFixed(3));
+      note.textContent = '一笔点睛 · 关键词下方一道马克笔下划线';
+    },
+  };
+}
+
 // ---------- Data: six table operations ----------
 // Conditional formatting paints a grid, a pivot hops its rows into columns, a column hides
 // itself, isotypes count in people, a route grows along its line, and three dials keep one second.
@@ -8318,6 +8791,16 @@ function dOneClock(s, o) {
   };
 }
 
+// Focus: attention moves between things, and one thing holds it.
+const FOCUS = {
+  focusBracket: dFocusBracket,
+  focusSweep: dFocusSweep,
+  selectBlackout: dSelectBlackout,
+  focusPill: dFocusPill,
+  spotlightReveal: dSpotlightReveal,
+  markerUnderline: dMarkerUnderline,
+};
+
 const DATA = {
   barRace: dBarRace,
   slopePair: dSlopePair,
@@ -8353,6 +8836,36 @@ const DATA = {
   networkDraw: dNetworkDraw,
   oneClock: dOneClock,
 };
+
+// Focus: a clip about where the eye is. Same light ground as the data chapter, but the
+// subject is not a number - it is the shift of attention itself.
+export class Focus extends Scene {
+  build() {
+    const f = this.f,
+      o = this.o,
+      r = this.root;
+    this.uid = ++DATA_UID;
+    this.pre = o.pre ?? 0.03;
+    f.ground(this.t0 - this.pre, this.t1, C.paper);
+    f.light(this.t0 - this.pre, this.t1);
+    this.svg = svg('svg', r, {
+      class: 'full abs',
+      viewBox: '0 0 1920 1080',
+      style: 'overflow:visible',
+    });
+    svg('rect', this.svg, { x: -460, y: -460, width: 2840, height: 2000, fill: C.paper });
+    const fn = FOCUS[o.style || 'focusBracket'] || FOCUS.focusBracket;
+    this.d = fn(this, o);
+  }
+  update(t) {
+    this.d.update(t);
+  }
+  cam(t) {
+    const c = this.o.cam || {};
+    const u = clamp((t - this.t0) / Math.max(0.001, this.t1 - this.t0));
+    return { s: lerp(c.from ?? 1, c.to ?? 1.02, E.inOutCubic(u)), r: c.roll ?? 0 };
+  }
+}
 
 // Data: a chart clip. The ground is the light ground of the palette board, the marks are the dark
 // subject colour, and the accent marks exactly one thing: the leader, the rising line, the last cell.
