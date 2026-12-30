@@ -216,7 +216,9 @@ export class Film {
     const light = (g && this.LIGHT.has(g)) || this.lights.some(([a, b]) => t >= a && t < b);
     set(this.groundEl, 'background', g || 'transparent');
     // the vignette darkens the edges of the dark ground; on a light ground it only muddies them
-    set(this.vigEl, 'opacity', light ? '0.18' : '1');
+    // a scene that paints its own vignette (a page of the product) turns the film level one off
+    const sc = this.scenes.find((q) => t >= q.t0 - q.pre && t < q.t1 + q.post);
+    set(this.vigEl, 'opacity', sc && sc.vigOpacity ? sc.vigOpacity(t) : light ? '0.18' : '1');
     for (const s of this.scenes) {
       const on = t >= s.t0 - s.pre && t < s.t1 + s.post;
       vis(s.root, on);
