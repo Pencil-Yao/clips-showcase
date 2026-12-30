@@ -1,4 +1,4 @@
-// check_pages.mjs - the three categories and their paging
+// check_pages.mjs - the four categories and their paging
 import { chromium } from 'playwright';
 const BASE = process.env.BASE || 'http://127.0.0.1:5179/';
 const browser = await chromium.launch({
@@ -22,9 +22,9 @@ out.steps.push({ at: 'words', rows: await rows(), pagers: await pagers(), hash: 
 await page.locator('.nav-link', { hasText: 'Data' }).click();
 await page.waitForTimeout(500);
 out.steps.push({ at: 'data', rows: await rows(), pagers: await pagers(), hash: await hash() });
-await page.locator('.nav-link', { hasText: 'Focus' }).click();
+await page.locator('.nav-link', { hasText: 'Transition' }).click();
 await page.waitForTimeout(500);
-out.steps.push({ at: 'focus', rows: await rows(), pagers: await pagers(), hash: await hash() });
+out.steps.push({ at: 'transition', rows: await rows(), pagers: await pagers(), hash: await hash() });
 await page.locator('.nav-link', { hasText: 'Combine' }).click();
 await page.waitForTimeout(500);
 out.steps.push({ at: 'combine', rows: await rows(), pagers: await pagers(), hash: await hash() });

@@ -7890,479 +7890,6 @@ function dTypeFilter(s, o) {
   };
 }
 
-// ---------- Focus: attention moves, and one thing holds it ----------
-// A scan line locks a block and names it, a light band reads a page, one chip takes the light
-// while the rest step back, a pill stays put while the list goes through it, a spotlight opens
-// on one corner, a marker underlines the word that matters.
-// The ground is the light ground of the palette board; the accent marks exactly one thing:
-// whatever is holding the attention at that moment.
-
-// a scan line walks down a page; every block it passes gets bracketed and labelled
-function dFocusBracket(s, o) {
-  const blocks = o.blocks;
-  const T0 = o.scanStart != null ? o.scanStart : 0.35;
-  const T1 = o.scanEnd != null ? o.scanEnd : 3.4;
-  const Y0 = -70, Y1 = 990;
-  dHead(s, o.title, o.sub);
-  const cards = blocks.map((b) => {
-    const g = svg('g', s.svg, { opacity: 0 });
-    svg('rect', g, { x: b.x, y: b.y, width: b.w, height: b.h, rx: 12, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.3)', 'stroke-width': 2.4 });
-    const t = svg('text', g, { x: b.x + 24, y: b.y + b.h / 2 + 10, 'font-family': 'Archivo', 'font-size': 27, 'font-weight': 700, fill: INK });
-    t.textContent = b.head;
-    const t2 = svg('text', g, { x: b.x + b.w - 24, y: b.y + b.h / 2 + 9, 'font-family': 'JBM', 'font-size': 22, 'font-weight': 500, fill: MUTE, anchor: 'end' });
-    t2.textContent = b.detail;
-    return { g: g, b: b };
-  });
-  // four corner brackets, drawn once and moved onto their block
-  const ARM = 42;
-  const CORNERS = [
-    { dx: -1, dy: -1, d: 'M 1 ' + ARM + ' L 1 1 L ' + ARM + ' 1' },
-    { dx: 1, dy: -1, d: 'M 1 1 L ' + ARM + ' 1 L ' + ARM + ' ' + ARM },
-    { dx: 1, dy: 1, d: 'M ' + ARM + ' 1 L ' + ARM + ' ' + ARM + ' L 1 ' + ARM },
-    { dx: -1, dy: 1, d: 'M ' + ARM + ' ' + ARM + ' L 1 ' + ARM + ' L 1 1' },
-  ];
-  const marks = blocks.map((b) => {
-    const cs = CORNERS.map((c) => {
-      const g = svg('g', s.svg, { opacity: 0 });
-      svg('path', g, { d: c.d, fill: 'none', stroke: ACC, 'stroke-width': 4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
-      return { g: g, c: c };
-    });
-    // the label that names the block
-    const tag = svg('g', s.svg, { opacity: 0 });
-    svg('rect', tag, { x: 0, y: 0, width: 220, height: 48, rx: 8, fill: INK });
-    const tt = svg('text', tag, { x: 16, y: 32, 'font-family': 'JBM', 'font-size': 22, 'font-weight': 700, fill: '#FFFFFF' });
-    // the label sits under its own block, or above it when there is no room below
-    const below = b.y + b.h + 14 + 48 < 1000;
-    const lx = b.x + b.w / 2 - 110;
-    const ly = below ? b.y + b.h + 14 : b.y - 14 - 48;
-    sa(tag, 'transform', 'translate(' + lx.toFixed(1) + ',' + ly.toFixed(1) + ')');
-    return { cs: cs, tag: tag, tt: tt, b: b, ly: ly, lx: lx };
-  });
-  // the scan line
-  const line = svg('line', s.svg, { x1: 120, y1: Y0, x2: 1800, y2: Y0, stroke: ACC, 'stroke-width': 2.5, opacity: 0 });
-  const halo = svg('line', s.svg, { x1: 120, y1: Y0, x2: 1800, y2: Y0, stroke: ACC, 'stroke-width': 14, opacity: 0 });
-  // the counter in the top right
-  const counter = dText(s.svg, '00 / 0' + blocks.length, 1800, 236, { family: 'Archivo', size: 26, weight: 700, fill: MUTE, anchor: 'end' });
-  const scanLabel = dText(s.svg, 'SCAN', 120, 236, { family: 'JBM', size: 22, weight: 600, fill: MUTE });
-  const note = dText(s.svg, '', 120, 990, { size: 25, weight: 600, fill: MUTE });
-  return {
-    update(t) {
-      const lt = t - s.t0;
-      const u = clamp(tw(lt, T0, T1, E.lin));
-      const y = Y0 + (Y1 - Y0) * u;
-      sa(line, 'y1', y.toFixed(1));
-      sa(line, 'y2', y.toFixed(1));
-      sa(halo, 'y1', y.toFixed(1));
-      sa(halo, 'y2', y.toFixed(1));
-      sa(line, 'opacity', clamp(tw(lt, T0, T0 + 0.15)).toFixed(3));
-      sa(halo, 'opacity', (clamp(tw(lt, T0, T0 + 0.15)) * 0.16).toFixed(3));
-      let done = 0;
-      cards.forEach((c, i) => {
-        const app = clamp(tw(lt, 0.15 + i * 0.06, 0.5 + i * 0.06));
-        sa(c.g, 'opacity', app.toFixed(3));
-      });
-      marks.forEach((m, i) => {
-        const bottom = m.b.y + m.b.h;
-        // the line passes the bottom edge of the block: that is the moment it is caught
-        const fire = T0 + ((bottom - Y0) / (Y1 - Y0)) * (T1 - T0);
-        const u2 = clamp(tw(lt, fire, fire + 0.42));
-        if (u2 > 0) done++;
-        // the brackets spring in from outside and overshoot once on the way
-        const sp = settle(u2, 1.34, 1, 22, 0.42);
-        const spread = (1 - u2) * 46;
-        const scale = sp;
-        m.cs.forEach((c) => {
-          const cx = m.b.x + (c.c.dx < 0 ? 0 : m.b.w);
-          const cy = m.b.y + (c.c.dy < 0 ? 0 : m.b.h);
-          sa(c.g, 'opacity', clamp(u2 * 1.6).toFixed(3));
-          sa(c.g, 'transform',
-            'translate(' + (cx + c.c.dx * spread).toFixed(1) + ',' + (cy + c.c.dy * spread).toFixed(1) + ') ' +
-            'scale(' + scale.toFixed(3) + ',' + scale.toFixed(3) + ')');
-        });
-        // the label types itself out, one character at a time
-        const chars = m.b.head.length;
-        const n = Math.floor(clamp(tw(lt, fire + 0.34, fire + 0.34 + chars * 0.035)) * chars + 0.0001);
-        m.tt.textContent = m.b.head.slice(0, n);
-        sa(m.tag, 'opacity', clamp(tw(lt, fire + 0.3, fire + 0.42)).toFixed(3));
-      });
-      counter.textContent = String(done).padStart(2, '0') + ' / 0' + blocks.length;
-      sa(counter, 'opacity', clamp(tw(lt, 0.2, 0.4)).toFixed(3));
-      sa(scanLabel, 'opacity', clamp(tw(lt, 0.2, 0.4)).toFixed(3));
-      sa(note, 'opacity', tw(lt, 3.55, 3.85).toFixed(3));
-      note.textContent = '扫描线越过哪块，哪块就被框住并打上标签';
-    },
-  };
-}
-
-// a light band walks the page again and again; only the light moves
-function dFocusSweep(s, o) {
-  const rows = o.rows;
-  const heads = o.heads;
-  const PASSES = o.passes || 5;
-  const T0 = 0.3, T1 = o.sweepEnd != null ? o.sweepEnd : 4.4;
-  dHead(s, o.title, o.sub);
-  const DW = 1180, DH = 620;
-  const DX = 372, DY = 300;
-  const COLS = heads.length;
-  const colX = (c) => DX + 34 + c * ((DW - 68) / COLS);
-  const ROW_TOP = DY + 74, ROW_H = 66;
-  // the document
-  svg('rect', s.svg, { x: DX, y: DY, width: DW, height: DH, rx: 16, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.32)', 'stroke-width': 2.6 });
-  heads.forEach((hd, c) => {
-    dText(s.svg, hd, colX(c), DY + 46, { size: 21, weight: 700, fill: MUTE });
-  });
-  dLine(s.svg, DX + 28, DY + 58, DX + DW - 28, DY + 58, { stroke: 'rgba(11,15,20,0.24)', width: 1.6 });
-  const cells = rows.map((r, i) => {
-    const y = ROW_TOP + i * ROW_H;
-    const ts = r.map((v, c) => {
-      const e = svg('text', s.svg, { x: colX(c), y: y + 34, 'font-family': 'JBM', 'font-size': 23, 'font-weight': 500, fill: MUTE });
-      e.textContent = v;
-      return e;
-    });
-    return { ts: ts, y: y + 18 };
-  });
-  // four L brackets at the corners of the document
-  const ARM = 46;
-  const CORNERS = [
-    { dx: -1, dy: -1, d: 'M 1 ' + ARM + ' L 1 1 L ' + ARM + ' 1' },
-    { dx: 1, dy: -1, d: 'M 1 1 L ' + ARM + ' 1 L ' + ARM + ' ' + ARM },
-    { dx: 1, dy: 1, d: 'M ' + ARM + ' 1 L ' + ARM + ' ' + ARM + ' L 1 ' + ARM },
-    { dx: -1, dy: 1, d: 'M ' + ARM + ' ' + ARM + ' L 1 ' + ARM + ' L 1 1' },
-  ];
-  const brackets = CORNERS.map((c) => {
-    const g = svg('g', s.svg, { opacity: 0 });
-    svg('path', g, { d: c.d, fill: 'none', stroke: INK, 'stroke-width': 3.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
-    const cx = c.dx < 0 ? DX - 12 : DX + DW + 12;
-    const cy = c.dy < 0 ? DY - 12 : DY + DH + 12;
-    sa(g, 'transform', 'translate(' + cx + ',' + cy + ')');
-    return { g: g };
-  });
-  // the light band: a bright core with a tail that follows its speed
-  const defs = svg('defs', s.svg, {});
-  const grad = svg('linearGradient', defs, { id: 'sweepGrad', x1: 0, y1: 0, x2: 0, y2: 1 });
-  svg('stop', grad, { offset: '0', 'stop-color': '#C6FF3D', 'stop-opacity': '0' });
-  svg('stop', grad, { offset: '0.55', 'stop-color': '#C6FF3D', 'stop-opacity': '0.3' });
-  svg('stop', grad, { offset: '1', 'stop-color': '#C6FF3D', 'stop-opacity': '0.75' });
-  const tail = svg('rect', s.svg, { x: DX + 8, y: DY, width: DW - 16, height: 100, fill: 'url(#sweepGrad)', opacity: 0 });
-  const core = svg('line', s.svg, { x1: DX + 8, y1: DY, x2: DX + DW - 8, y2: DY, stroke: ACC, 'stroke-width': 4, opacity: 0 });
-  const note = dText(s.svg, '', DX, 990, { size: 25, weight: 600, fill: MUTE });
-  // where the band is, as a pure function of t
-  const at = (tt) => {
-    const sp = clamp(tw(tt, T0, T1, E.lin));
-    const raw = sp * PASSES;
-    const pi = Math.min(PASSES - 1, Math.floor(raw));
-    const local = clamp((raw - pi) / 0.88);
-    const dir = pi % 2 === 0 ? 1 : -1;
-    const prog = 0.5 - Math.cos(Math.PI * local) / 2;
-    return { y: dir > 0 ? DY + 10 + prog * (DH - 20) : DY + DH - 10 - prog * (DH - 20), dir: dir };
-  };
-  return {
-    update(t) {
-      const lt = t - s.t0;
-      const app = clamp(tw(lt, 0.1, 0.45, E.outCubic));
-      brackets.forEach((b) => sa(b.g, 'opacity', app.toFixed(3)));
-      const p = at(lt);
-      const speed = Math.abs(at(lt + 0.008).y - at(lt - 0.008).y);
-      const peak = ((DH * Math.PI) / 2) / ((T1 - T0) / 0.88);
-      const tailLen = 150 * Math.pow(clamp(speed / peak), 0.75);
-      sa(tail, 'y', (p.y - tailLen).toFixed(1));
-      sa(tail, 'height', tailLen.toFixed(1));
-      sa(tail, 'opacity', (clamp(tw(lt, T0, T0 + 0.2)) * 0.55).toFixed(3));
-      sa(core, 'y1', p.y.toFixed(1));
-      sa(core, 'y2', p.y.toFixed(1));
-      sa(core, 'opacity', clamp(tw(lt, T0, T0 + 0.2)).toFixed(3));
-      // the row under the light reads bright, the rest stays quiet
-      cells.forEach((c) => {
-        const d = Math.abs(p.y - c.y);
-        const lit = Math.exp(-Math.pow(d / 26, 2)) * clamp(tw(lt, T0, T0 + 0.2));
-        c.ts.forEach((e) => sa(e, 'fill', mixc('#6E737C', INK, clamp(lit * 1.25))));
-      });
-      sa(note, 'opacity', tw(lt, 3.95, 4.25).toFixed(3));
-      note.textContent = '光带往复扫过全文 · 文档全程静止，只有光在读它';
-    },
-  };
-}
-
-// one chip takes the light: it turns ink-black, the rest step back and hold their place
-function dSelectBlackout(s, o) {
-  const items = o.items;
-  const pick = o.pick != null ? o.pick : 0;
-  const CH = 108, GAP = 26, FS = 1.9, COL = 1.6;
-  // each item is [label, width]
-  const wOf = (it) => (it.length > 2 ? it[2] : it[1]);
-  dHead(s, o.title, o.sub);
-  // three on the first row, two on the second, centred
-  const rowsOf = [items.slice(0, 3), items.slice(3)];
-  const pos = [];
-  rowsOf.forEach((r, ri) => {
-    const total = r.reduce((a, it) => a + wOf(it), 0) + GAP * (r.length - 1);
-    let x = (1920 - total) / 2;
-    r.forEach((it) => {
-      pos.push({ x: x, y: 400 + ri * (CH + GAP), w: wOf(it) });
-      x += wOf(it) + GAP;
-    });
-  });
-  const chips = items.map((it, i) => {
-    const w = wOf(it);
-    const g = svg('g', s.svg, { opacity: 0 });
-    const rect = svg('rect', g, { x: 0, y: 0, width: w, height: CH, rx: 22, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.32)', 'stroke-width': 2.4 });
-    const t = svg('text', g, { x: w / 2, y: CH / 2 + 12, 'font-family': 'JBM', 'font-size': 30, 'font-weight': 700, fill: INK, 'text-anchor': 'middle' });
-    t.textContent = it[0];
-    sa(g, 'transform', 'translate(' + pos[i].x.toFixed(1) + ',' + pos[i].y.toFixed(1) + ')');
-    return { g: g, rect: rect, t: t, i: i };
-  });
-  // one frame of press, then the chip turns black
-  const press = svg('rect', s.svg, { x: pos[pick].x, y: pos[pick].y, width: wOf(items[pick]), height: CH, rx: 22, fill: 'rgba(11,15,20,0.16)', opacity: 0 });
-  const price = svg('text', s.svg, { x: 960, y: 640, 'font-family': 'Archivo', 'font-size': 84, 'font-weight': 800, fill: ACC, 'text-anchor': 'middle', opacity: 0 });
-  const priceLab = dText(s.svg, '', 960, 692, { size: 24, weight: 600, fill: MUTE, anchor: 'middle', opacity: 0 });
-  const note = dText(s.svg, '', 120, 940, { size: 25, weight: 600, fill: MUTE });
-  const OLD = o.oldPrice || '';
-  return {
-    update(t) {
-      const lt = t - s.t0;
-      const flash = lt >= FS - 0.02 && lt < FS + 0.02 ? 1 : 0;
-      sa(press, 'opacity', flash.toFixed(3));
-      const bk = clamp(tw(lt, FS + 0.02, FS + 0.22, E.lin));
-      const pr = clamp(tw(lt, FS + 0.02, FS + 0.42));
-      const pulse = 1 + Math.sin(pr * Math.PI) * 0.045;
-      const gone = clamp(tw(lt, COL + 1.6, COL + 1.9, E.outCubic));
-      chips.forEach((c, i) => {
-        const app = clamp(tw(lt, 0.15 + i * 0.13, 0.5 + i * 0.13));
-        if (i === pick) {
-          const sc = bk > 0 ? pulse : 1;
-          sa(c.g, 'opacity', app.toFixed(3));
-          sa(c.rect, 'fill', mixc('#FFFFFF', INK, bk));
-          sa(c.rect, 'stroke', bk > 0.5 ? '#FFFFFF' : 'rgba(11,15,20,0.32)');
-          sa(c.t, 'fill', mixc(INK, '#FFFFFF', bk));
-          sa(c.g, 'transform', 'translate(' + pos[i].x.toFixed(1) + ',' + pos[i].y.toFixed(1) + ') scale(' + sc.toFixed(3) + ',' + sc.toFixed(3) + ')');
-        } else {
-          // the others step back, but they do not move
-          sa(c.g, 'opacity', (app * (1 - 0.55 * bk) * (1 - gone)).toFixed(3));
-          sa(c.rect, 'fill', '#FFFFFF');
-          sa(c.t, 'fill', MUTE);
-        }
-      });
-      // the picked chip rides up and narrows, and the price lands underneath
-      const lift = clamp(tw(lt, COL + 1.6, COL + 1.9, E.outCubic));
-      const cy = pos[pick].y + CH / 2;
-      const dy = (330 - cy) * lift;
-      const sc2 = 1 - 0.14 * lift;
-      const pc = chips[pick];
-      // it also slides to the middle, so the price below it lines up
-      const cx = (pos[pick].x + pos[pick].w / 2 + (960 - (pos[pick].x + pos[pick].w / 2)) * lift).toFixed(1);
-      sa(pc.g, 'transform', 'translate(' + (cx - pos[pick].w / 2).toFixed(1) + ',' + (pos[pick].y + dy).toFixed(1) + ') scale(' + sc2.toFixed(3) + ',' + sc2.toFixed(3) + ')');
-      sa(pc.t, 'font-size', (30 * sc2).toFixed(1));
-      const pin = clamp(tw(lt, COL + 2.1, COL + 2.35));
-      price.textContent = o.price || '';
-      sa(price, 'opacity', pin.toFixed(3));
-      priceLab.textContent = OLD ? OLD + ' → ' + (o.price || '') : '';
-      sa(priceLab, 'opacity', (pin * 0.9).toFixed(3));
-      sa(note, 'opacity', tw(lt, COL + 2.3, COL + 2.6).toFixed(3));
-      note.textContent = '选中的那一个反黑，其余淡到 18% 但位置锁死';
-    },
-  };
-}
-
-
-// a focus pill holds the middle of the list; the items go through it
-function dFocusPill(s, o) {
-  const items = o.items;
-  const n = items.length;
-  const CX = 960, CY = 520, PW = 560, PH = 96;
-  dHead(s, o.title, o.sub);
-  // the pill
-  const pill = svg('rect', s.svg, { x: CX - PW / 2, y: CY - PH / 2, width: PW, height: PH, rx: PH / 2, fill: ACC, opacity: 0 });
-  const pillEdge = svg('rect', s.svg, { x: CX - PW / 2, y: CY - PH / 2, width: PW, height: PH, rx: PH / 2, fill: 'none', stroke: 'rgba(11,15,20,0.3)', 'stroke-width': 2.4, opacity: 0 });
-  const rows = items.map((it, i) => {
-    const g = svg('g', s.svg, { opacity: 0 });
-    const t = svg('text', g, { x: CX, y: 0, 'font-family': 'JBM', 'font-size': 34, 'font-weight': 700, fill: INK, 'text-anchor': 'middle' });
-    t.textContent = it;
-    const s2 = svg('text', g, { x: CX, y: 0, 'font-family': 'JBM', 'font-size': 21, 'font-weight': 500, fill: MUTE, 'text-anchor': 'middle' });
-    s2.textContent = o.subs ? o.subs[i] : '';
-    return { g: g, t: t, s2: s2, i: i };
-  });
-  const note = dText(s.svg, '', 120, 900, { size: 25, weight: 600, fill: MUTE });
-  // one notch per item; the list steps up one notch at a time
-  const STEP = 108;
-  const startY = CY + STEP * 2;
-  return {
-    update(t) {
-      const lt = t - s.t0;
-      const cycle = o.cycle || 0.8;
-      // the list steps up: it moves fast at the start of a beat and comes to a full stop
-      // before the next one. A list that never stops would blur every word it carries.
-      const k = lt / cycle;
-      const idx = Math.floor(k);
-      const frac = k - idx;
-      const eased = E.inCubic(frac);
-      const shift = (idx + eased) * STEP;
-      // while the list is on the move its words are faint, so the travel never smudges them
-      const moving = frac < 0.42 ? 0.4 : 1;
-      rows.forEach((r, i) => {
-        const y = startY - shift + i * STEP;
-        const d = Math.abs(y - CY);
-        // the distance from the middle decides size, colour and weight
-        const near = clamp(1 - d / (STEP * 2.6));
-        const app = clamp(tw(lt, 0.15 + i * 0.08, 0.45 + i * 0.08));
-        sa(r.g, 'opacity', (app * (0.16 + 0.84 * near) * moving).toFixed(3));
-        sa(r.t, 'y', y.toFixed(1));
-        sa(r.t, 'font-size', (24 + 12 * near).toFixed(1));
-        sa(r.t, 'fill', mixc(MUTE, INK, near));
-        sa(r.s2, 'y', (y + 32).toFixed(1));
-        sa(r.s2, 'opacity', (near * 0.9 * moving).toFixed(3));
-      });
-      // the pill breathes very slightly when it catches
-      const breathe = 1 + Math.sin(lt * 7) * 0.012;
-      const on = clamp(tw(lt, 0.2, 0.5));
-      sa(pill, 'opacity', on.toFixed(3));
-      sa(pillEdge, 'opacity', on.toFixed(3));
-      sa(pill, 'transform', 'translate(' + CX + ',' + CY + ') scale(1,' + breathe.toFixed(4) + ') translate(' + (-CX) + ',' + (-CY) + ')');
-      sa(pillEdge, 'transform', 'translate(' + CX + ',' + CY + ') scale(1,' + breathe.toFixed(4) + ') translate(' + (-CX) + ',' + (-CY) + ')');
-      sa(note, 'opacity', tw(lt, 3.4, 3.7).toFixed(3));
-      note.textContent = '焦点药丸不动，内容从它身上穿过 · 离中心越远越淡';
-    },
-  };
-}
-
-// a spotlight opens on one corner of the page and the rest of it comes up
-function dSpotlightReveal(s, o) {
-  const SX = o.origin ? o.origin[0] : 0.12;
-  const SY = o.origin ? o.origin[1] : 0.86;
-  const T0 = 0.4, T1 = o.revealEnd != null ? o.revealEnd : 3.4;
-  dHead(s, o.title, o.sub);
-  const blocks = o.blocks;
-  const CX = SX * 1920, CY = SY * 1080;
-  // the page under the light: blocks that start washed out and come up as the light reaches them
-  const cards = blocks.map((b) => {
-    const g = svg('g', s.svg, { opacity: 0 });
-    const rect = svg('rect', g, { x: b[0], y: b[1], width: b[2], height: b[3], rx: 14, fill: '#FFFFFF', stroke: 'rgba(11,15,20,0.16)', 'stroke-width': 2 });
-    const t = svg('text', g, { x: b[0] + 26, y: b[1] + 56, 'font-family': 'Archivo', 'font-size': 30, 'font-weight': 700, fill: '#8E939C' });
-    t.textContent = b[4];
-    const t2 = svg('text', g, { x: b[0] + 26, y: b[1] + 96, 'font-family': 'JBM', 'font-size': 22, 'font-weight': 500, fill: '#AEB3BB' });
-    t2.textContent = b[5];
-    return { g: g, rect: rect, t: t, t2: t2, cx: b[0] + b[2] / 2, cy: b[1] + b[3] / 2 };
-  });
-  // the light itself: a radial glow, and a hard edge that says where the beam is
-  const defs = svg('defs', s.svg, {});
-  const grad = svg('radialGradient', defs, { id: 'spotGrad', cx: '0.5', cy: '0.5', r: '0.5' });
-  svg('stop', grad, { offset: '0', 'stop-color': '#C6FF3D', 'stop-opacity': '0.3' });
-  svg('stop', grad, { offset: '0.5', 'stop-color': '#C6FF3D', 'stop-opacity': '0.1' });
-  svg('stop', grad, { offset: '1', 'stop-color': '#C6FF3D', 'stop-opacity': '0' });
-  const beam = svg('circle', s.svg, { cx: CX, cy: CY, r: 0, fill: 'url(#spotGrad)', opacity: 0 });
-  const ring = svg('circle', s.svg, { cx: CX, cy: CY, r: 0, fill: 'none', stroke: ACC, 'stroke-width': 3, opacity: 0 });
-  const note = dText(s.svg, '', 120, 960, { size: 25, weight: 600, fill: MUTE });
-  return {
-    update(t) {
-      const lt = t - s.t0;
-      const u = clamp(tw(lt, T0, T1, E.outCubic));
-      const R = 150 + 1180 * u;
-      sa(beam, 'r', R.toFixed(1));
-      sa(ring, 'r', R.toFixed(1));
-      const on = clamp(tw(lt, T0, T0 + 0.2));
-      sa(beam, 'opacity', on.toFixed(3));
-      sa(ring, 'opacity', (on * 0.85).toFixed(3));
-      // a block is lit when the beam has reached it: the further it is, the later it comes up
-      cards.forEach((c, i) => {
-        const d = Math.hypot(c.cx - CX, c.cy - CY);
-        const lit = clamp((R - d + 120) / 240);
-        const app = clamp(tw(lt, 0.2 + i * 0.05, 0.5 + i * 0.05));
-        sa(c.g, 'opacity', app.toFixed(3));
-        sa(c.rect, 'stroke', mixc('rgba(11,15,20,0.16)', 'rgba(11,15,20,0.32)', lit));
-        sa(c.t, 'fill', mixc('#8E939C', INK, lit));
-        sa(c.t2, 'fill', mixc('#AEB3BB', '#4A4F57', lit));
-      });
-      sa(note, 'opacity', tw(lt, 3.45, 3.75).toFixed(3));
-      note.textContent = '一束光从角落匀速扩张 · 页面从暗处被点亮';
-    },
-  };
-}
-
-// a marker underlines the word that matters, drawn left to right
-function dMarkerUnderline(s, o) {
-  const title = o.title2 || o.headline || 'Make Any Design Possible';
-  const kw = o.keyword || 'Any';
-  dHead(s, o.title, o.sub);
-  // the headline, split so the keyword can be marked
-  const FZ = o.size || 108;
-  const CX = 960, CY = 470;
-  const words = title.split(' ');
-  const wi = words.indexOf(kw);
-  // measure by the engine's own metrics: draw once, then read the boxes
-  const line = dText(s.svg, '', CX, CY, { family: 'Archivo', size: FZ, weight: 800, fill: INK, anchor: 'middle' });
-  const wordsG = [];
-  const mk = (w, i) => {
-    const g = svg('g', s.svg, { opacity: 0 });
-    const t = svg('text', g, { x: 0, y: 0, 'font-family': 'Archivo', 'font-size': FZ, 'font-weight': 800, fill: INK, 'text-anchor': 'middle' });
-    t.textContent = w;
-    return { g: g, t: t, i: i };
-  };
-  words.forEach((w, i) => wordsG.push(mk(w, i)));
-  // place them by their measured widths: the engine measures the real glyphs, once, on the
-  // first frame the text is drawn, so the underline always lands under the right word
-  const SPACE = FZ * 0.26;
-  const widths = wordsG.map(() => 0);
-  let placed = false;
-  const place = () => {
-    wordsG.forEach((w) => {
-      w.t.setAttribute('x', '0');
-      w.t.setAttribute('y', '0');
-    });
-    wordsG.forEach((w, i) => {
-      const len = w.t.getComputedTextLength ? w.t.getComputedTextLength() : 0;
-      widths[i] = len || FZ * 0.62 * words[i].length;
-    });
-    const total = widths.reduce((a, b) => a + b, 0) + SPACE * (words.length - 1);
-    let x = CX - total / 2;
-    wordsG.forEach((w, i) => {
-      w.x = x + widths[i] / 2;
-      x += widths[i] + SPACE;
-      sa(w.g, 'transform', 'translate(' + w.x.toFixed(1) + ',' + CY + ')');
-    });
-    placed = true;
-  };
-  // the marker: a wide, ragged stroke under the keyword
-  const kwW = 0;
-  const y0 = CY + FZ * 0.16;
-  const x0 = 0;
-  const x1 = 0;
-  const defs = svg('defs', s.svg, {});
-  const cid = 'mkClip' + (o.uid || 0);
-  const cp = svg('clipPath', defs, { id: cid });
-  const cr = svg('rect', cp, { x: 0, y: y0 - 30, width: 0, height: 66 });
-  const g = svg('g', s.svg, { opacity: 0, 'clip-path': 'url(#' + cid + ')' });
-  // two strokes of different weight: the wide one is the marker, the narrow one the ink line
-  const p1 = svg('path', g, { d: 'M 0 0 L 0 0', fill: 'none', stroke: ACC, 'stroke-width': 17, 'stroke-linecap': 'round' });
-  const p2 = svg('path', g, { d: 'M 0 0 L 0 0', fill: 'none', stroke: ACC, 'stroke-width': 9, 'stroke-linecap': 'round', opacity: 0.75 });
-  const note = dText(s.svg, '', 120, 700, { size: 25, weight: 600, fill: MUTE });
-  return {
-    update(t) {
-      const lt = t - s.t0;
-      // the glyphs have to be measured before the underline can be placed, so the title waits
-      if (!placed) place();
-      wordsG.forEach((w, i) => {
-        const app = clamp(tw(lt, 0.15 + i * 0.12, 0.5 + i * 0.12));
-        sa(w.g, 'opacity', app.toFixed(3));
-      });
-      // the pen starts a beat after the title lands and runs left to right
-      const T = 1.15;
-      const w = widths[wi];
-      const kx = wordsG[wi].x - w / 2;
-      const ky = y0;
-      const u = clamp(tw(lt, T, T + 0.5, E.outCubic));
-      const ex = kx + w * u;
-      const d1 = 'M ' + kx.toFixed(1) + ' ' + (ky + 6).toFixed(1) + ' L ' + ex.toFixed(1) + ' ' + (ky - 4).toFixed(1);
-      const d2 = 'M ' + kx.toFixed(1) + ' ' + (ky + 10).toFixed(1) + ' L ' + ex.toFixed(1) + ' ' + ky.toFixed(1);
-      sa(p1, 'd', d1);
-      sa(p2, 'd', d2);
-      sa(cr, 'x', (kx - 14).toFixed(1));
-      sa(cr, 'width', ((w + 28) * u).toFixed(1));
-      sa(g, 'opacity', clamp(tw(lt, T - 0.02, T + 0.06)).toFixed(3));
-      sa(note, 'opacity', tw(lt, 2.6, 2.9).toFixed(3));
-      note.textContent = '一笔点睛 · 关键词下方一道马克笔下划线';
-    },
-  };
-}
-
 // ---------- Data: six table operations ----------
 // Conditional formatting paints a grid, a pivot hops its rows into columns, a column hides
 // itself, isotypes count in people, a route grows along its line, and three dials keep one second.
@@ -8791,16 +8318,6 @@ function dOneClock(s, o) {
   };
 }
 
-// Focus: attention moves between things, and one thing holds it.
-const FOCUS = {
-  focusBracket: dFocusBracket,
-  focusSweep: dFocusSweep,
-  selectBlackout: dSelectBlackout,
-  focusPill: dFocusPill,
-  spotlightReveal: dSpotlightReveal,
-  markerUnderline: dMarkerUnderline,
-};
-
 const DATA = {
   barRace: dBarRace,
   slopePair: dSlopePair,
@@ -8837,36 +8354,6 @@ const DATA = {
   oneClock: dOneClock,
 };
 
-// Focus: a clip about where the eye is. Same light ground as the data chapter, but the
-// subject is not a number - it is the shift of attention itself.
-export class Focus extends Scene {
-  build() {
-    const f = this.f,
-      o = this.o,
-      r = this.root;
-    this.uid = ++DATA_UID;
-    this.pre = o.pre ?? 0.03;
-    f.ground(this.t0 - this.pre, this.t1, C.paper);
-    f.light(this.t0 - this.pre, this.t1);
-    this.svg = svg('svg', r, {
-      class: 'full abs',
-      viewBox: '0 0 1920 1080',
-      style: 'overflow:visible',
-    });
-    svg('rect', this.svg, { x: -460, y: -460, width: 2840, height: 2000, fill: C.paper });
-    const fn = FOCUS[o.style || 'focusBracket'] || FOCUS.focusBracket;
-    this.d = fn(this, o);
-  }
-  update(t) {
-    this.d.update(t);
-  }
-  cam(t) {
-    const c = this.o.cam || {};
-    const u = clamp((t - this.t0) / Math.max(0.001, this.t1 - this.t0));
-    return { s: lerp(c.from ?? 1, c.to ?? 1.02, E.inOutCubic(u)), r: c.roll ?? 0 };
-  }
-}
-
 // Data: a chart clip. The ground is the light ground of the palette board, the marks are the dark
 // subject colour, and the accent marks exactly one thing: the leader, the rising line, the last cell.
 export class Data extends Scene {
@@ -8897,5 +8384,659 @@ export class Data extends Scene {
     const c = this.o.cam || {};
     const u = clamp((t - this.t0) / Math.max(0.001, this.t1 - this.t0));
     return { s: lerp(c.from ?? 1, c.to ?? 1.02, E.inOutCubic(u)), r: c.roll ?? 0 };
+  }
+}
+
+// ---------- Transition: how a film ends ----------
+// The outro block. One ending per card of the outro chapter: the grain that becomes the
+// wordmark, the ring that shrinks into the lockup, the neon recap on a brick wall, the group
+// photo, the UI that is stripped away, and the icon that turns into the brand.
+// The ground is the dark stage, the type is paper white, and the accent marks exactly one
+// thing in each clip: the wordmark, the tagline, the lit row, the button, the slash.
+const TR_MUTE = 'rgba(246,248,254,0.44)';
+const TR_LINE = 'rgba(246,248,254,0.18)';
+const TR_SOFT = 'rgba(246,248,254,0.07)';
+let TR_UID = 0;
+
+const BRAND_ICON = [
+  { d: 'M137.5 155.2C137.5 161.12 134.36 167.48 129.74 171.17C125.84 174.28 120.47 175.99 115.48 175.74C110.5 175.5 105.3 173.32 101.73 169.83C97.5 165.69 95.13 159.07 95.6 153.17C96.07 147.35 99.8 141.42 104.66 138.19C108.76 135.46 114.13 134.19 119.02 134.76C123.9 135.33 128.82 137.86 132.15 141.48C135.47 145.09 137.5 150.29 137.5 155.2ZM131.5 206.9C130.68 207.44 130.63 208.66 130.26 209.57C129.15 212.34 128.67 215.67 126.45 217.67C124.28 219.64 120.77 219.62 117.84 219.46C115.91 219.35 113.48 219.43 112.23 217.95C111.6 217.2 111.36 216.1 111.41 215.12C111.45 214.12 112.08 213.24 112.47 212.32C112.86 211.4 113.35 210.52 113.73 209.59C115.26 205.89 116.37 201.95 116.77 197.97C116.96 195.97 116.89 193.95 116.95 191.95C117.06 187.93 117.42 183.93 117.71 179.92C117.86 177.92 117.87 175.9 118.15 173.91C118.29 172.92 118.36 171.89 118.76 170.97C120.7 166.59 126.54 164.09 131.33 164.02C134.33 163.98 137.32 164.78 140.17 165.71C142.06 166.33 144.09 166.94 145.56 168.28C148.46 170.93 149 175.54 149.27 179.46C149.54 183.47 149.55 187.49 149.58 191.51C149.62 196.53 149.65 201.56 149.23 206.56C148.99 209.54 148.6 212.65 147.22 215.3C146.76 216.19 146.31 217.13 145.58 217.82C144.87 218.48 143.99 219.09 143.03 219.22C142.05 219.36 141 219.06 140.14 218.58C138.4 217.63 137.58 215.54 136.15 214.18C135.43 213.5 134.36 213.2 133.76 212.41C132.57 210.82 133.06 208.12 131.5 206.9ZM136.86 175.35C137.02 172.38 137.29 169.41 137.53 166.44C137.61 165.45 137.48 164.42 137.77 163.47C138.06 162.52 138.73 161.73 139.23 160.87C140.23 159.14 141.32 157.48 142.4 155.81C144.02 153.3 145.67 150.81 146.99 148.13C147.87 146.35 148.5 144.45 149.31 142.63C150.52 139.91 151.77 137.19 152.75 134.38C153.39 132.53 153.74 130.29 155.28 129.08C156.04 128.48 157.06 128.12 158.03 128.13C159.01 128.13 160.03 128.5 160.78 129.12C161.53 129.74 162.04 130.68 162.28 131.62C162.78 133.54 162.05 135.58 161.89 137.56C161.66 140.53 161.64 143.53 161.14 146.46C160.3 151.36 158.6 156.07 157.13 160.81C156.24 163.66 155.66 166.64 154.31 169.31C153.43 171.05 151.96 172.44 150.64 173.89C149.32 175.35 148.21 176.99 147.14 178.65L136.86 175.35ZM140.2 151.47C139.1 148.61 138.05 145.71 137.41 142.71C136.99 140.72 136.51 138.7 136.59 136.67C136.68 134.64 137.43 132.67 138.14 130.76C138.85 128.9 139.54 126.62 141.31 125.7C142.2 125.24 143.31 125.09 144.3 125.29C145.28 125.49 146.24 126.07 146.89 126.83C148.18 128.35 148.02 130.7 148.07 132.7C148.12 134.74 148.32 136.84 147.77 138.81C147.22 140.77 145.99 142.48 145.08 144.3C144.16 146.13 143.52 148.15 142.23 149.74C141.68 150.43 141.09 151.53 140.2 151.47Z' },
+  { d: 'M36.96 252.81C49.4 244.44 62.71 237.07 76.79 231.89C96.44 224.66 117.71 220.9 138.65 220.96C160.58 221.03 182.88 225.4 203.19 233.64C211.55 237.03 219.69 241.02 227.42 245.65C231.72 248.23 235.87 251.05 240 253.89C229.74 249.78 219.28 246.09 208.62 243.17C185.41 236.8 161.14 233.5 137.07 233.55C115.01 233.59 92.79 236.34 71.37 241.68C59.67 244.59 48.21 248.48 36.96 252.81Z' },
+  { d: 'M97.92 259.09C102.5 257.29 107.14 255.59 111.9 254.36C120.46 252.16 129.37 251 138.2 251.05C147.04 251.1 155.93 252.31 164.47 254.58C169.22 255.85 173.85 257.59 178.41 259.43C165.6 257.38 152.65 255.95 139.68 255.77C125.72 255.57 111.73 257.02 97.92 259.09Z' },
+  { d: 'M117.72 271.57C124.12 268.76 131.21 267.02 138.19 267.09C145.18 267.15 152.23 269 158.59 271.88C145.02 270.66 131.31 270.56 117.72 271.57Z' },
+  { d: 'M100.63 73.85C101.97 69.28 108.04 67.15 112.71 66.22C116.63 65.44 120.76 65.38 124.47 63.91C126.31 63.18 128.06 62.05 129.37 60.57C132.69 56.84 133.89 51.66 136.42 47.36C137.93 44.8 139.77 42.15 142.38 40.75C144.1 39.83 146.3 39.49 148.18 40.01C153.81 41.56 156.63 48.35 159.31 53.54C160.67 56.19 162.05 59 164.3 60.96C168.76 64.85 175.68 64.25 181.47 65.41C184.39 66 187.48 66.8 189.76 68.7C191.26 69.95 192.47 71.8 192.75 73.73C193.58 79.47 188.03 84.63 183.92 88.72C181.12 91.5 178.03 94.58 177.17 98.43C176.52 101.35 177.2 104.45 177.74 107.39C178.79 113.17 180.77 120.29 177.26 124.99C176.09 126.56 174.14 127.65 172.21 127.98C169.27 128.49 166.18 127.49 163.41 126.38C158.76 124.53 154.62 121.13 149.68 120.25C141.9 118.87 135.05 126.39 127.38 128.28C125.45 128.75 123.34 129.04 121.43 128.51C119.55 127.99 117.79 126.61 116.79 124.93C115.27 122.37 115.17 119.09 115.34 116.12C115.68 110.16 118.35 103.86 116.36 98.23C114.71 93.53 110.13 90.44 106.59 86.94C103.19 83.56 99.28 78.45 100.63 73.85Z' },
+  { d: 'M173.16 18.93C173.97 20.84 175.21 22.57 176.59 24.12C178.66 26.43 181.13 28.55 183.98 29.78C181.13 31.01 178.66 33.13 176.59 35.44C175.21 36.99 173.97 38.72 173.16 40.63C172.37 38.71 171.11 36.99 169.72 35.45C167.65 33.14 165.2 30.99 162.34 29.78C165.2 28.57 167.65 26.42 169.72 24.11C171.11 22.57 172.37 20.85 173.16 18.93Z' },
+  { d: 'M96.35 69.83C94.33 70.73 92.55 72.18 90.97 73.73C89.38 75.28 87.92 77.03 86.96 79.03C86.02 77.02 84.54 75.28 82.95 73.73C81.37 72.18 79.59 70.75 77.57 69.83C79.59 68.91 81.37 67.48 82.95 65.93C84.54 64.38 86.02 62.64 86.96 60.63C87.92 62.63 89.38 64.38 90.97 65.93C92.55 67.48 94.33 68.93 96.35 69.83Z' },
+  { d: 'M215.08 115.37C210.63 117.01 206.54 120.78 204.77 125.18C202.96 120.8 198.92 116.98 194.46 115.37C198.92 113.76 202.96 109.94 204.77 105.56C206.54 109.96 210.63 113.73 215.08 115.37Z' },
+];
+
+// measure a piece of type, so the letters can be placed by hand
+function tWidth(s, str, o = {}) {
+  const e = svg('text', s.svg, {
+    x: -4000,
+    y: -4000,
+    'font-family': o.family || 'Archivo',
+    'font-size': o.size || 100,
+    'font-weight': o.weight || 800,
+    'letter-spacing': o.ls || 0,
+  });
+  e.textContent = str;
+  let w = 0;
+  try {
+    w = e.getComputedTextLength();
+  } catch (err) {
+    w = 0;
+  }
+  e.remove();
+  if (!w) w = str.length * (o.size || 100) * 0.62;
+  return w;
+}
+
+// the letters of a word with the x each one starts at, measured from the font
+function tLetters(s, str, o = {}) {
+  const size = o.size || 100,
+    ls = o.ls || 0;
+  const widths = [...str].map((ch) => tWidth(s, ch, { family: o.family, size, weight: o.weight, ls }));
+  const total = widths.reduce((a, b) => a + b, 0) + ls * size * Math.max(0, str.length - 1);
+  let x = (o.cx != null ? o.cx : 960) - total / 2;
+  const out = [];
+  [...str].forEach((ch, i) => {
+    out.push({ ch: ch, x: x, w: widths[i] });
+    x += widths[i] + ls * size;
+  });
+  return out;
+}
+
+// a piece of type drawn as a neon tube: an open stroke with a wide glow behind it
+function tTube(parent, str, x, y, o = {}) {
+  const g = svg('g', parent, {});
+  const common = {
+    x: x,
+    y: y,
+    'font-family': o.family || 'Archivo',
+    'font-size': o.size || 120,
+    'font-weight': o.weight || 900,
+    fill: 'none',
+    'letter-spacing': o.ls || 0,
+    'text-anchor': o.anchor || 'start',
+    'xml:space': 'preserve',
+  };
+  const halo = svg('text', g, { ...common, stroke: o.color || C.paper, 'stroke-width': (o.width || 5) * 5, opacity: 0.14 });
+  const core = svg('text', g, { ...common, stroke: o.color || C.paper, 'stroke-width': o.width || 5 });
+  halo.textContent = str;
+  core.textContent = str;
+  return { g: g, halo: halo, core: core };
+}
+
+// the solgrid mark: the figure, the ground arcs and the sparks
+function brandIcon(parent, o = {}) {
+  // the mark is drawn around its own centre: the caller places it with translate / scale
+  const g = svg('g', parent, { opacity: 0 });
+  const h = o.h || 220,
+    k = h / 260,
+    w = 190 * k;
+  const inner = svg('g', g, {});
+  BRAND_ICON.forEach((p) => {
+    svg('path', inner, { d: p.d, fill: o.color || C.paper, transform: 'translate(-30,-15)' });
+  });
+  sa(inner, 'transform', 'translate(' + (-w / 2).toFixed(1) + ',' + (-h / 2).toFixed(1) + ') scale(' + k.toFixed(4) + ')');
+  return g;
+}
+
+// ---------- 1. grain dissolve: the line breaks into grain, the grain becomes the wordmark ----------
+function tGrainDissolve(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const line = o.line || '{ solgrid.ai. Now Live }';
+  const mark = o.mark || 'SOLGRID';
+  const CY = 500,
+    LS = 52,
+    MS = 172;
+  const rand = rng(o.seed || 17);
+  // the clean line, one element per letter: it is the thing that breaks up
+  const lineL = tLetters(s, line, { family: 'Archivo', size: LS, weight: 700, cx: 960 });
+  const lineEls = lineL.map((L) => {
+    const e = dText(s.svg, L.ch, L.x, CY, { family: 'Archivo', size: LS, weight: 700, fill: C.paper });
+    return { e: e, L: L };
+  });
+  // the selection box: a 45 degree hatch with pixel handles on the corners
+  const pid = 'trH' + ++TR_UID;
+  const defs = svg('defs', s.svg, {});
+  const pat = svg('pattern', defs, {
+    id: pid,
+    width: 34,
+    height: 34,
+    patternUnits: 'userSpaceOnUse',
+    patternTransform: 'rotate(45)',
+  });
+  svg('rect', pat, { x: 0, y: 0, width: 34, height: 34, fill: TR_SOFT });
+  svg('line', pat, { x1: 0, y1: 0, x2: 0, y2: 34, stroke: C.paper, 'stroke-width': 7, opacity: 0.4 });
+  const BW = 1240,
+    BH = 104,
+    BY = CY - BH / 2 - 8;
+  const box = svg('rect', s.svg, {
+    x: 960 - BW / 2,
+    y: BY,
+    width: BW,
+    height: BH,
+    fill: 'url(#' + pid + ')',
+    stroke: C.paper,
+    'stroke-width': 2,
+    opacity: 0,
+  });
+  const handles = [];
+  for (let i = 0; i < 4; i++) {
+    const g = svg('g', s.svg, { opacity: 0 });
+    svg('rect', g, { x: 0, y: 0, width: 11, height: 11, fill: C.paper });
+    svg('rect', g, { x: 11, y: 11, width: 11, height: 11, fill: C.paper });
+    handles.push(g);
+  }
+  // the sand: deterministic grains that fly out of the line and land in the wordmark
+  const markL = tLetters(s, mark, { family: 'Archivo', size: MS, weight: 800, cx: 960 });
+  const N = o.grains || 300;
+  const parts = [];
+  for (let i = 0; i < N; i++) {
+    const a = lineL[Math.floor(rand() * lineL.length)],
+      b = markL[Math.floor(rand() * markL.length)];
+    const ang = rand() * Math.PI * 2,
+      sp = 12 + rand() * 52;
+    parts.push({
+      ox: a.x + rand() * Math.max(8, a.w),
+      oy: CY - rand() * LS * 0.74,
+      vx: Math.cos(ang) * sp,
+      vy: Math.sin(ang) * sp * 0.55,
+      tx: b.x + rand() * Math.max(10, b.w * 0.9),
+      ty: CY + (rand() - 0.5) * MS * 0.6,
+      w: 3 + rand() * 5,
+      h: 3 + rand() * 4,
+      ph: rand() * 6.283,
+      lag: rand() * 0.08,
+      sp: 0.6 + rand() * 0.9,
+    });
+  }
+  const dots = parts.map((pp) => svg('rect', s.svg, { x: 0, y: 0, width: pp.w.toFixed(1), height: pp.h.toFixed(1), fill: C.paper, opacity: 0 }));
+  // the wordmark that the grain freezes into
+  const markEl = dText(s.svg, mark, 960, CY + MS * 0.36, {
+    family: 'Archivo',
+    size: MS,
+    weight: 800,
+    fill: C.accent,
+    anchor: 'middle',
+  });
+  sa(markEl, 'style', 'filter: drop-shadow(0 0 13px ' + rgba(C.accent, 0.45) + ') drop-shadow(0 0 40px ' + rgba(C.accent, 0.2) + ')');
+  // one horizontal light scar at the moment of the lock
+  const scar = svg('rect', s.svg, { x: 300, y: CY - 3, width: 1320, height: 6, fill: C.paper, opacity: 0 });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const burst = tw(p, 0.10, 0.30, E.outCubic);
+      const boxOut = tw(p, 0.55, 0.66, E.inCubic);
+      const cond = tw(p, 0.58, 0.72, E.inOutCubic);
+      const lock = tw(p, 0.72, 0.94, E.outCubic);
+      const markOn = tw(p, 0.78, 0.94, E.outCubic);
+      const scarOn = tw(p, 0.68, 0.74, E.outCubic) * (1 - tw(p, 0.74, 0.84, E.inCubic));
+      // the clean line comes apart
+      lineEls.forEach((L, i) => {
+        const u = tw(p, 0.1 + i * 0.003, 0.3, E.outCubic);
+        const jx = Math.sin(p * 27 + i * 1.3) * 14 * u,
+          jy = Math.cos(p * 22 + i * 1.7) * 10 * u;
+        sa(L.e, 'x', (L.L.x + jx).toFixed(1));
+        sa(L.e, 'y', (CY + jy).toFixed(1));
+        sa(L.e, 'opacity', (1 - u).toFixed(3));
+      });
+      // the selection box opens on the line and pulls back before the lock
+      const bo = burst * (1 - boxOut);
+      sa(box, 'x', (960 - (BW * bo) / 2).toFixed(1));
+      sa(box, 'width', (BW * bo).toFixed(1));
+      sa(box, 'opacity', (Math.min(1, bo * 1.7) * (1 - boxOut)).toFixed(3));
+      const hx = [960 - (BW * bo) / 2, 960 + (BW * bo) / 2];
+      const hpos = [
+        [hx[0], BY],
+        [hx[1] - 22, BY],
+        [hx[0], BY + BH - 22],
+        [hx[1] - 22, BY + BH - 22],
+      ];
+      handles.forEach((h, i) => {
+        sa(h, 'transform', 'translate(' + hpos[i][0].toFixed(1) + ',' + hpos[i][1].toFixed(1) + ')');
+        sa(h, 'opacity', (Math.min(1, bo * 1.7) * (1 - boxOut)).toFixed(3));
+      });
+      // the grain: out of the line, boiling, then pulled into the wordmark
+      const fade = 1 - tw(p, 0.82, 0.94, E.inCubic);
+      dots.forEach((e, i) => {
+        const pp = parts[i];
+        const boil = Math.sin(p * 44 * pp.sp + pp.ph) * 7 + Math.cos(p * 33 * pp.sp + pp.ph * 1.3) * 4;
+        const sx = pp.ox + pp.vx * (0.35 + 0.65 * burst) + boil;
+        const sy = pp.oy + pp.vy * (0.35 + 0.65 * burst) + boil * 0.6;
+        const c = clamp((cond - pp.lag) / (1 - pp.lag));
+        const x = lerp(sx, pp.tx, c) + (1 - lock) * boil * 0.9;
+        const y = lerp(sy, pp.ty, c) + (1 - lock) * boil * 0.55;
+        sa(e, 'x', (x - pp.w / 2).toFixed(1));
+        sa(e, 'y', (y - pp.h / 2).toFixed(1));
+        sa(e, 'opacity', (clamp(burst * 1.8) * fade).toFixed(3));
+        sa(e, 'fill', mixc(C.paper, C.accent, c));
+      });
+      sa(markEl, 'opacity', markOn.toFixed(3));
+      sa(scar, 'opacity', (scarOn * 0.85).toFixed(3));
+      sa(scar, 'width', (1320 * (0.4 + 0.6 * scarOn)).toFixed(1));
+      sa(scar, 'x', (960 - (1320 * (0.4 + 0.6 * scarOn)) / 2).toFixed(1));
+    },
+  };
+}
+
+// ---------- 2. logo lockup: the ring shrinks into the mark, the wordmark slides in ----------
+function tLogoLockup(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const CY = 430;
+  const mark = o.mark || 'SOLGRID';
+  const tag = o.tag || 'Make Any Design Possible';
+  const R0 = 330,
+    R1 = 46;
+  // the neon ring with a cut in it
+  const ring = svg('circle', s.svg, {
+    cx: 960,
+    cy: CY,
+    r: R0,
+    fill: 'none',
+    stroke: C.paper,
+    'stroke-width': 11,
+    'stroke-linecap': 'round',
+    opacity: 0,
+  });
+  const C0 = 2 * Math.PI * R0;
+  sa(ring, 'stroke-dasharray', (C0 * 0.86).toFixed(1) + ' ' + (C0 * 0.14).toFixed(1));
+  // the solid O it collapses into
+  const disc = svg('circle', s.svg, { cx: 960, cy: CY, r: R1, fill: C.paper, opacity: 0 });
+  const discGlow = svg('circle', s.svg, { cx: 960, cy: CY, r: R1, fill: 'none', stroke: C.paper, 'stroke-width': 3, opacity: 0 });
+  // the mark and the wordmark
+  const icon = brandIcon(s.svg, { h: 300 });
+  const WS = 96;
+  const wordL = tLetters(s, mark, { family: 'Archivo', size: WS, weight: 800, cx: 960 });
+  const wordEls = wordL.map((L) => {
+    const e = dText(s.svg, L.ch, L.x, CY + 30, { family: 'Archivo', size: WS, weight: 800, fill: C.paper });
+    return { e: e, L: L, w: L.w };
+  });
+  // the tagline in the accent colour: the one thing this clip emphasises
+  const tagEl = dText(s.svg, tag, 960, CY + 250, { family: 'Archivo', size: 34, weight: 600, fill: C.accent, anchor: 'middle' });
+  const tagRule = svg('rect', s.svg, { x: 960 - 4, y: CY + 214, width: 8, height: 8, fill: C.accent, opacity: 0 });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      // the ring closes in, overshoots and brakes
+      const shrink = tw(p, 0.02, 0.28, E.inOutCubic);
+      const over = tw(p, 0.2, 0.3, E.outBack);
+      const r = lerp(R0, R1, shrink) - (over - shrink) * 26;
+      sa(ring, 'r', r.toFixed(1));
+      sa(ring, 'opacity', (tw(p, 0.02, 0.12) * (1 - tw(p, 0.26, 0.34))).toFixed(3));
+      sa(ring, 'transform', 'rotate(' + (p * 90).toFixed(1) + ' 960 ' + CY + ')');
+      const discOn = tw(p, 0.16, 0.28, E.outCubic) * (1 - tw(p, 0.32, 0.4));
+      sa(disc, 'opacity', discOn.toFixed(3));
+      sa(discGlow, 'opacity', (discOn * 0.5).toFixed(3));
+      sa(discGlow, 'r', (R1 + 8 + 16 * (1 - discOn)).toFixed(1));
+      // the mark takes over from the O
+      const markOn = tw(p, 0.32, 0.46, E.outCubic);
+      sa(icon, 'opacity', markOn.toFixed(3));
+      // the mark moves left to make room, the letters slide in from the right
+      const shift = tw(p, 0.44, 0.6, E.inOutCubic);
+      const iconX = lerp(960, 560, shift);
+      const mk = (0.45 + 0.55 * markOn).toFixed(3);
+      sa(icon, 'transform', 'translate(' + iconX.toFixed(1) + ',' + CY + ') scale(' + mk + ',' + mk + ')');
+      wordEls.forEach((L, i) => {
+        const st = 0.46 + i * 0.022;
+        const u = clamp(tw(p, st, st + 0.16, E.outCubic));
+        const x = L.L.x + (1 - u) * 150;
+        sa(L.e, 'x', x.toFixed(1));
+        sa(L.e, 'opacity', u.toFixed(3));
+      });
+      const tagOn = tw(p, 0.72, 0.86, E.outCubic);
+      sa(tagEl, 'opacity', tagOn.toFixed(3));
+      sa(tagRule, 'opacity', (tagOn * 0.9).toFixed(3));
+    },
+  };
+}
+
+// ---------- 3. neon marquee: three rows of neon recap, lit one row at a time ----------
+function tNeonMarquee(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const rows = o.rows || [
+    'MAKE ANY DESIGN POSSIBLE  ·  ',
+    'SHIP THE VIDEO  ·  ',
+    'ONE PROMPT AWAY  ·  ',
+  ];
+  const wall = svg('g', s.svg, { opacity: 0 });
+  const wallG = svg('g', wall, {});
+  sa(wallG, 'transform', 'rotate(-3 960 540)');
+  // the brick wall
+  const BW = 248,
+    BH = 72;
+  for (let r = 0; r < 20; r++) {
+    const y = -160 + r * BH;
+    svg('rect', wallG, { x: -260, y: y, width: 2500, height: BH - 6, fill: 'rgba(246,248,254,0.035)' });
+    svg('line', wallG, { x1: -260, y1: y + BH - 6, x2: 2240, y2: y + BH - 6, stroke: TR_LINE, 'stroke-width': 2 });
+    for (let c = 0; c < 11; c++) {
+      const x = -260 + c * BW + (r % 2 ? BW / 2 : 0);
+      svg('line', wallG, { x1: x, y1: y, x2: x, y2: y + BH - 6, stroke: TR_LINE, 'stroke-width': 2 });
+    }
+  }
+  // the neon rows
+  const FS = 132;
+  const bands = rows.map((txt, i) => {
+    const y = 300 + i * 268;
+    const cid = 'trC' + ++TR_UID;
+    const defs = svg('defs', s.svg, {});
+    const cp = svg('clipPath', defs, { id: cid });
+    svg('rect', cp, { x: -140, y: y - 118, width: 2200, height: 190 });
+    const g = svg('g', s.svg, { 'clip-path': 'url(#' + cid + ')', opacity: 0 });
+    const mover = svg('g', g, {});
+    const tube = tTube(mover, txt, 0, y, { size: FS, width: 5, weight: 900, ls: 2 });
+    const w = tWidth(s, txt, { family: 'Archivo', size: FS, weight: 900, ls: 2 });
+    // two more copies so the row never runs out of type
+    const tube2 = tTube(mover, txt, w, y, { size: FS, width: 5, weight: 900, ls: 2 });
+    const tube3 = tTube(mover, txt, w * 2, y, { size: FS, width: 5, weight: 900, ls: 2 });
+    return { g: g, mover: mover, y: y, w: w, tubes: [tube, tube2, tube3], i: i };
+  });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      sa(wall, 'opacity', tw(p, 0.0, 0.12).toFixed(3));
+      const ph = (p * 3) % 3;
+      bands.forEach((b, i) => {
+        const w = Math.max(0, 1 - Math.abs(ph - (i + 0.5)) / 0.95);
+        const off = tw(p, 0.78 + i * 0.05, 0.88 + i * 0.05, E.inCubic);
+        const on = (1 - off);
+        const dir = i % 2 === 0 ? -1 : 1;
+        const scroll = dir * p * 620;
+        const x = -scroll % b.w;
+        sa(b.mover, 'transform', 'translate(' + x.toFixed(1) + ',0)');
+        sa(b.g, 'opacity', (0.3 + 0.7 * w) * on);
+        const col = mixc(C.paper, C.accent, w);
+        b.tubes.forEach((tb) => {
+          sa(tb.core, 'stroke', col);
+          sa(tb.halo, 'stroke', col);
+          sa(tb.halo, 'opacity', (0.05 + 0.16 * w).toFixed(3));
+        });
+      });
+    },
+  };
+}
+
+// ---------- 4. group photo: the whole library flies in and gathers around the wordmark ----------
+function tGroupPhotoLaunch(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const CX = 960,
+    CY = 520;
+  const labels = o.labels || ['WORDS', 'DATA', 'STRIKE', 'ROUND', 'HERO', 'LOGO', 'CHAIN', 'FLY', 'PROMPT', 'NOTES', 'PICTURE', 'COUNT', 'REVIEW', 'AXIS', 'CLOCK', 'HEAT', 'MARQUEE', 'LOCKUP'];
+  const rand = rng(o.seed || 29);
+  // the stage lights
+  const cones = [];
+  for (let i = 0; i < 3; i++) {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const top = 260 + i * 250;
+    const spread = 300 + i * 90;
+    svg('path', g, { d: 'M' + top + ',-140 L' + (top - spread) + ',1200 L' + (top + spread) + ',1200 Z', fill: C.paper, opacity: 0.05 - i * 0.008 });
+    cones.push(g);
+  }
+  // the dust in the beams
+  const dust = [];
+  for (let i = 0; i < 150; i++) {
+    const e = svg('circle', s.svg, { cx: 0, cy: 0, r: 1.4 + rand() * 2.6, fill: C.paper, opacity: 0 });
+    dust.push({ e: e, x: 240 + rand() * 1440, y: rand() * 1080, sp: 8 + rand() * 26, ph: rand() * 6.28 });
+  }
+  // the elements of the film, gathering around the wordmark
+  const n = labels.length;
+  const chips = labels.map((txt, i) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    const w = 118 + txt.length * 15;
+    svg('rect', g, { x: -w / 2, y: -26, width: w, height: 52, rx: 12, fill: 'rgba(246,248,254,0.05)', stroke: TR_LINE, 'stroke-width': 2 });
+    const t = dText(g, txt, 0, 9, { family: 'Archivo', size: 24, weight: 700, fill: C.paper, anchor: 'middle' });
+    // the slot each element takes in the photo
+    const ang = (i / n) * Math.PI * 2 + rand() * 0.12;
+    const rx = 700 + rand() * 60,
+      ry = 370 + rand() * 40;
+    const tx = CX + Math.cos(ang) * rx;
+    const ty = CY + Math.sin(ang) * ry;
+    return { g: g, tx: tx, ty: ty, ang: ang, rot: (rand() - 0.5) * 14, st: 0.05 + i * 0.016 + rand() * 0.025 };
+  });
+  // the wordmark the photo is taken of
+  const wordEl = dText(s.svg, o.mark || 'SOLGRID', CX, CY + 62, { family: 'Archivo', size: 172, weight: 800, fill: C.accent, anchor: 'middle' });
+  sa(wordEl, 'style', 'filter: drop-shadow(0 0 15px ' + rgba(C.accent, 0.4) + ')');
+  const subEl = dText(s.svg, o.sub || 'the effect library', CX, CY + 128, { family: 'JBM', size: 30, weight: 500, fill: TR_MUTE, anchor: 'middle' });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      cones.forEach((c, i) => {
+        sa(c, 'opacity', (tw(p, 0.02 + i * 0.04, 0.3) * (1 - tw(p, 0.86, 1.0) * 0.5)).toFixed(3));
+        sa(c, 'transform', 'rotate(' + (Math.sin(p * 2.4 + i) * 2.2).toFixed(2) + ' 960 0)');
+      });
+      dust.forEach((d, i) => {
+        const y = (d.y + p * d.sp * 40) % 1120;
+        const x = d.x + Math.sin(p * 1.6 + d.ph) * 26;
+        sa(d.e, 'cx', x.toFixed(1));
+        sa(d.e, 'cy', y.toFixed(1));
+        sa(d.e, 'opacity', (0.06 + 0.12 * Math.abs(Math.sin(p * 1.2 + d.ph))).toFixed(3));
+      });
+      chips.forEach((c) => {
+        const u = clamp(tw(p, c.st, c.st + 0.34, E.outCubic));
+        const far = 1500;
+        const sx = c.tx + Math.cos(c.ang) * far;
+        const sy = c.ty + Math.sin(c.ang) * far * 0.7;
+        const x = lerp(sx, c.tx, u);
+        const y = lerp(sy, c.ty, u);
+        sa(c.g, 'transform', 'translate(' + x.toFixed(1) + ',' + y.toFixed(1) + ') rotate(' + (c.rot * (1 - u)).toFixed(2) + ') scale(' + (0.72 + 0.28 * u).toFixed(3) + ')');
+        sa(c.g, 'opacity', (u * 0.92).toFixed(3));
+      });
+      const wOn = tw(p, 0.56, 0.72, E.outCubic);
+      sa(wordEl, 'opacity', wOn.toFixed(3));
+      sa(wordEl, 'transform', 'translate(960,520) scale(' + (0.94 + 0.06 * wOn).toFixed(4) + ') translate(-960,-520)');
+      sa(subEl, 'opacity', tw(p, 0.66, 0.8).toFixed(3));
+    },
+  };
+}
+
+// ---------- 5. strip away: the editor evaporates, the button takes the screen ----------
+function tUiStripAway(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const WX = 250,
+    WY = 165,
+    WW = 1420,
+    WH = 750;
+  const panels = [];
+  const addPanel = (name, build, order) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    build(g);
+    panels.push({ g: g, name: name, order: order });
+    return g;
+  };
+  // the window
+  addPanel('window', (g) => {
+    svg('rect', g, { x: WX, y: WY, width: WW, height: WH, rx: 18, fill: 'rgba(246,248,254,0.035)', stroke: TR_LINE, 'stroke-width': 2 });
+    svg('line', g, { x1: WX, y1: WY + 58, x2: WX + WW, y2: WY + 58, stroke: TR_LINE, 'stroke-width': 2 });
+    [0, 1, 2].forEach((i) => svg('circle', g, { cx: WX + 34 + i * 26, cy: WY + 29, r: 7, fill: C.paper, opacity: 0.35 }));
+    svg('rect', g, { x: WX + 140, y: WY + 18, width: 260, height: 22, rx: 11, fill: C.paper, opacity: 0.1 });
+  }, 0);
+  // the sidebar
+  addPanel('sidebar', (g) => {
+    for (let i = 0; i < 6; i++) {
+      const y = WY + 96 + i * 54;
+      svg('rect', g, { x: WX + 26, y: y, width: 18, height: 18, rx: 5, fill: C.paper, opacity: 0.3 });
+      svg('rect', g, { x: WX + 56, y: y + 5, width: 130 - i * 9, height: 9, rx: 4.5, fill: C.paper, opacity: 0.22 });
+    }
+    svg('line', g, { x1: WX + 262, y1: WY + 58, x2: WX + 262, y2: WY + WH, stroke: TR_LINE, 'stroke-width': 2 });
+  }, 3);
+  // the canvas
+  addPanel('canvas', (g) => {
+    svg('rect', g, { x: WX + 286, y: WY + 86, width: 700, height: 470, rx: 12, fill: 'rgba(246,248,254,0.05)', stroke: TR_LINE, 'stroke-width': 2 });
+    svg('rect', g, { x: WX + 322, y: WY + 122, width: 300, height: 190, rx: 10, fill: C.paper, opacity: 0.88 });
+    svg('rect', g, { x: WX + 348, y: WY + 250, width: 220, height: 14, rx: 7, fill: C.paper, opacity: 0.3 });
+    svg('rect', g, { x: WX + 348, y: WY + 278, width: 160, height: 14, rx: 7, fill: C.paper, opacity: 0.22 });
+    svg('rect', g, { x: WX + 656, y: WY + 122, width: 290, height: 300, rx: 10, fill: 'rgba(246,248,254,0.08)', stroke: TR_LINE, 'stroke-width': 2 });
+    for (let i = 0; i < 5; i++) {
+      svg('rect', g, { x: WX + 686, y: WY + 160 + i * 52, width: 230 - i * 24, height: 12, rx: 6, fill: C.paper, opacity: 0.24 });
+    }
+  }, 4);
+  // the inspector
+  addPanel('inspector', (g) => {
+    svg('line', g, { x1: WX + 1010, y1: WY + 58, x2: WX + 1010, y2: WY + WH, stroke: TR_LINE, 'stroke-width': 2 });
+    for (let i = 0; i < 4; i++) {
+      const y = WY + 96 + i * 74;
+      svg('rect', g, { x: WX + 1042, y: y, width: 120, height: 10, rx: 5, fill: C.paper, opacity: 0.22 });
+      svg('rect', g, { x: WX + 1042, y: y + 24, width: 330, height: 26, rx: 8, fill: C.paper, opacity: 0.08, stroke: TR_LINE, 'stroke-width': 1.6 });
+    }
+  }, 2);
+  // the toolbar
+  addPanel('toolbar', (g) => {
+    svg('line', g, { x1: WX, y1: WY + WH - 66, x2: WX + WW, y2: WY + WH - 66, stroke: TR_LINE, 'stroke-width': 2 });
+    for (let i = 0; i < 7; i++) {
+      svg('rect', g, { x: WX + 26 + i * 52, y: WY + WH - 46, width: 32, height: 26, rx: 7, fill: C.paper, opacity: 0.16 });
+    }
+  }, 1);
+  // the publish button: the one accent thing in this clip
+  const btn = svg('g', s.svg, { opacity: 0 });
+  const BW = 208,
+    BH = 62,
+    BX = WX + WW - BW - 30,
+    BY = WY + WH - 54;
+  svg('rect', btn, { x: -BW / 2, y: -BH / 2, width: BW, height: BH, rx: 14, fill: C.accent });
+  dText(btn, 'Publish', 0, 9, { family: 'Archivo', size: 26, weight: 800, fill: C.bg, anchor: 'middle' });
+  // the cursor
+  const cur = svg('path', s.svg, { d: 'M0,0 L0,34 L9,26 L15,40 L22,37 L16,23 L28,22 Z', fill: C.paper, stroke: C.bg, 'stroke-width': 2, opacity: 0 });
+  // the wordmark that takes over at the end
+  const wordEl = dText(s.svg, o.mark || 'SOLGRID', 960, 600, { family: 'Archivo', size: 140, weight: 800, fill: C.paper, anchor: 'middle' });
+  const subEl = dText(s.svg, o.sub || 'Make Any Design Possible', 960, 680, { family: 'JBM', size: 30, weight: 500, fill: TR_MUTE, anchor: 'middle' });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      // the cursor walks to the button and clicks
+      const click = tw(p, 0.16, 0.21, E.inOutCubic);
+      const cxp = lerp(1780, BX + BW / 2 - 10, click);
+      const cyp = lerp(980, BY + BH - 12, click);
+      sa(cur, 'transform', 'translate(' + cxp.toFixed(1) + ',' + cyp.toFixed(1) + ')');
+      sa(cur, 'opacity', (tw(p, 0.02, 0.1) * (1 - tw(p, 0.3, 0.38))).toFixed(3));
+      const press = tw(p, 0.18, 0.22, E.outCubic) * (1 - tw(p, 0.22, 0.34, E.inCubic));
+      sa(btn, 'opacity', tw(p, 0.0, 0.08).toFixed(3));
+      // the interface evaporates from the outside in
+      panels.forEach((pn) => {
+        const st = 0.2 + pn.order * 0.05;
+        const u = clamp(tw(p, st, st + 0.24, E.inCubic));
+        const k = 1 - 0.94 * u;
+        sa(pn.g, 'transform', 'translate(960,540) scale(' + k.toFixed(4) + ') translate(-960,-540)');
+        sa(pn.g, 'opacity', ((1 - u) * 0.95).toFixed(3));
+      });
+      // the button slides to the centre and takes the frame
+      const take = tw(p, 0.42, 0.58, E.inOutCubic);
+      const bx = lerp(BX + BW / 2, 960, take);
+      const by = lerp(BY + BH / 2, 540, take);
+      const scale = lerp(1, 2.5, take) * (1 - press * 0.06);
+      sa(btn, 'transform', 'translate(' + bx.toFixed(1) + ',' + by.toFixed(1) + ') scale(' + scale.toFixed(3) + ')');
+      const btnOp = tw(p, 0.0, 0.08) * (1 - tw(p, 0.64, 0.72, E.inCubic));
+      sa(btn, 'opacity', btnOp.toFixed(3));
+      // the wordmark takes the stage
+      const wOn = tw(p, 0.64, 0.78, E.outCubic);
+      sa(wordEl, 'opacity', wOn.toFixed(3));
+      sa(subEl, 'opacity', tw(p, 0.7, 0.84).toFixed(3));
+    },
+  };
+}
+
+// ---------- 6. ui to brand: the icon flips flat, then blooms into the mark ----------
+function tUiToBrand(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const CX = 960,
+    CY = 420;
+  const IS = 168;
+  // the app icon
+  const icon = svg('g', s.svg, { opacity: 0 });
+  svg('rect', icon, { x: CX - IS / 2, y: CY - IS / 2, width: IS, height: IS, rx: 38, fill: 'rgba(246,248,254,0.06)', stroke: C.paper, 'stroke-width': 4 });
+  svg('circle', icon, { cx: CX, cy: CY - 18, r: 26, fill: 'none', stroke: C.paper, 'stroke-width': 4, opacity: 0.7 });
+  svg('rect', icon, { x: CX - 34, y: CY + 26, width: 68, height: 12, rx: 6, fill: C.paper, opacity: 0.5 });
+  const line = svg('rect', s.svg, { x: CX - 5, y: CY - IS / 2, width: 10, height: IS, rx: 5, fill: C.paper, opacity: 0 });
+  // the mark the icon turns into
+  const mk = brandIcon(s.svg, { h: 320 });
+  // the accent slash that cuts across it
+  const slash = svg('g', s.svg, { opacity: 0 });
+  svg('rect', slash, {
+    x: -13,
+    y: -118,
+    width: 26,
+    height: 236,
+    rx: 5,
+    fill: C.accent,
+    transform: 'translate(' + (CX - 26) + ',' + (CY + 76) + ') rotate(38)',
+  });
+  // the wordmark
+  const WS = 92;
+  const wordL = tLetters(s, o.mark || 'SOLGRID', { family: 'Archivo', size: WS, weight: 800, cx: CX });
+  const wordEls = wordL.map((L) => {
+    const e = dText(s.svg, L.ch, L.x, 740, { family: 'Archivo', size: WS, weight: 800, fill: C.paper });
+    return { e: e, L: L };
+  });
+  const tagEl = dText(s.svg, o.tag || 'Make Any Design Possible', CX, 812, { family: 'JBM', size: 28, weight: 500, fill: TR_MUTE, anchor: 'middle' });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      // the icon flips flat on the y axis and becomes a line
+      const flat = tw(p, 0.0, 0.2, E.inOutCubic);
+      const flip = Math.cos(clamp(p / 0.22) * Math.PI);
+      const sx = Math.max(0.06, Math.abs(flip)) * (1 - flat * 0.55);
+      sa(icon, 'opacity', (tw(p, 0.0, 0.06) * (1 - tw(p, 0.22, 0.34))).toFixed(3));
+      sa(icon, 'transform', 'translate(' + CX + ',' + CY + ') scale(' + sx.toFixed(4) + ',1) translate(' + -CX + ',' + -CY + ')');
+      sa(line, 'opacity', (tw(p, 0.12, 0.2) * (1 - tw(p, 0.24, 0.34))).toFixed(3));
+      // the mark blooms out of the line
+      const bloom = tw(p, 0.22, 0.42, E.outCubic);
+      sa(mk, 'opacity', bloom.toFixed(3));
+      sa(mk, 'transform', 'translate(' + CX + ',' + CY + ') scale(' + (0.24 + 0.76 * bloom).toFixed(4) + ')');
+      // the slash cuts in
+      const cut = tw(p, 0.44, 0.6, E.outCubic);
+      sa(slash, 'opacity', cut.toFixed(3));
+      sa(slash, 'transform', 'translate(' + (-260 * (1 - cut)).toFixed(1) + ',0)');
+      // the letters drop into place
+      wordEls.forEach((L, i) => {
+        const st = 0.58 + i * 0.022;
+        const u = clamp(tw(p, st, st + 0.18, E.outCubic));
+        sa(L.e, 'y', (740 - (1 - u) * 46).toFixed(1));
+        sa(L.e, 'opacity', u.toFixed(3));
+      });
+      sa(tagEl, 'opacity', tw(p, 0.78, 0.9).toFixed(3));
+    },
+  };
+}
+
+const TRANSITION = {
+  grainDissolve: tGrainDissolve,
+  logoLockup: tLogoLockup,
+  neonMarquee: tNeonMarquee,
+  groupPhotoLaunch: tGroupPhotoLaunch,
+  uiStripAway: tUiStripAway,
+  uiToBrand: tUiToBrand,
+};
+
+// Transition: the ending of a film. The ground is the dark stage, the type is paper white and
+// the accent marks one thing only.
+export class Transition extends Scene {
+  build() {
+    const f = this.f,
+      o = this.o,
+      r = this.root;
+    this.pre = o.pre ?? 0.03;
+    f.ground(this.t0 - this.pre, this.t1, C.bg);
+    this.noGrid = true;
+    this.svg = svg('svg', r, {
+      class: 'full abs',
+      viewBox: '0 0 1920 1080',
+      style: 'overflow:visible',
+    });
+    svg('rect', this.svg, { x: -460, y: -460, width: 2840, height: 2000, fill: C.bg });
+    const fn = TRANSITION[o.style || 'grainDissolve'] || TRANSITION.grainDissolve;
+    this.d = fn(this, o);
+  }
+  update(t) {
+    this.d.update(t);
+  }
+  cam(t) {
+    const c = this.o.cam || {};
+    const u = clamp((t - this.t0) / Math.max(0.001, this.t1 - this.t0));
+    return {
+      s: lerp(c.from ?? 1, c.to ?? 1.02, E.inOutCubic(u)),
+      r: c.roll ?? 0,
+      x: c.x ?? 0,
+      y: c.y ?? 0,
+    };
   }
 }

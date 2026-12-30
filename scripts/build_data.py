@@ -104,9 +104,10 @@ for b in BLOCK_DESC:
                        count=len(members),
                        frames=sum(r['frames'] for r in members)))
 
-# ---- the three categories the site is paged by -------------------------------------
+# ---- the four categories the site is paged by -------------------------------------
 # words: the kinetic typography block.  data: the charts on the light ground.
-# combine: every other block - the ones that put a ui, a photo or a camera in the frame.
+# transition: the outro block - six endings.  combine: every other block - the ones that
+# put a ui, a photo or a camera in the frame.
 CATEGORY_DEFS = [
     ('words', 'Words', '文字动效',
      '一句一拍的 kinetic typography：砸落、擦除、乱码、撕裂、接管……每一段只放一个文字动作。',
@@ -114,16 +115,16 @@ CATEGORY_DEFS = [
     ('data', 'Data', '数据图表',
      '浅底墨线的一组图：每一段只做一个动作——图表有反超、重排、重标、排名、构成、散点、分布、流向与条纹，数组有排序与分组，仪表有示波、扫针、滚带、时间轴与准星。',
      ['data']),
-    ('focus', 'Focus', '重点突出',
-     '注意力在动的一段段：扫描线逐块锁定、光带往复扫读、一个选项反黑而其余退场、药丸不动内容穿过、聚光显影、一笔点睛。',
-     ['focus']),
+    ('transition', 'Transition', '转场收尾',
+     '片尾的六种收法：砂化凝聚、收束成字标、三行霓虹跑马灯、全员合影、界面蒸发、界面变成品牌。',
+     ['transition']),
     ('combine', 'Combine', '其他组合类',
      '把界面、图形、案例片和镜头组合起来的效果：时间线、环轨、曲线、落版、倒放……',
      None),
 ]
 categories = []
 for cid, title, name, blurb, want in CATEGORY_DEFS:
-    members = [b for b in blocks if (want is None and b['id'] not in ('words', 'data', 'focus')) or (want is not None and b['id'] in want)]
+    members = [b for b in blocks if (want is None and b['id'] not in ('words', 'data', 'transition')) or (want is not None and b['id'] in want)]
     rows_c = [r for r in rows if r['blockDir'] in [b['id'] for b in members]]
     if not rows_c:
         continue

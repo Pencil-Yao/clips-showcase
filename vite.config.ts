@@ -17,7 +17,7 @@ export default defineConfig({
     proxy: {
       // proxy the clip media and the engine pages to the static server that
       // serves the clips/ tree (npm run static)
-      '^/(words|strike|perfect|choice|round|graph|hero|prompt|stretch|fly|notes|counters|progress|chain|rewind|picture|logo|master)(/|$)': {
+      '^/(words|strike|perfect|choice|round|graph|hero|prompt|stretch|fly|notes|counters|progress|chain|rewind|picture|logo|transition|master)(/|$)': {
         target: 'http://127.0.0.1:5179',
         changeOrigin: true
       }
