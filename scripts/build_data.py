@@ -106,8 +106,8 @@ for b in BLOCK_DESC:
 
 # ---- the four categories the site is paged by -------------------------------------
 # words: the kinetic typography block.  data: the charts on the light ground.
-# transition: the outro block - six endings.  combine: every other block - the ones that
-# put a ui, a photo or a camera in the frame.
+# transition: three blocks - the outro endings, the scene swaps and the outtakes.
+# combine: every other block - the ones that put a ui, a photo or a camera in the frame.
 CATEGORY_DEFS = [
     ('words', 'Words', '文字动效',
      '一句一拍的 kinetic typography：砸落、擦除、乱码、撕裂、接管……每一段只放一个文字动作。',
@@ -116,15 +116,15 @@ CATEGORY_DEFS = [
      '浅底墨线的一组图：每一段只做一个动作——图表有反超、重排、重标、排名、构成、散点、分布、流向与条纹，数组有排序与分组，仪表有示波、扫针、滚带、时间轴与准星。',
      ['data']),
     ('transition', 'Transition', '转场收尾',
-     '片尾的六种收法：砂化凝聚、收束成字标、三行霓虹跑马灯、全员合影、界面蒸发、界面变成品牌。',
-     ['transition']),
+     '三个块：片尾收场（砂化凝聚、收束成字标、三行霓虹跑马灯、全员合影、界面蒸发、界面变成品牌）、场景转场（翻面、翻飞、光圈、上推、对开门、墨渗、撕裂、百叶、瓦片重排、线条接力、渐变、藏切、闪白降维、穿窗）、出场收束（碎片飞散、字形接管、失焦淡出）。',
+     ['outro', 'swap', 'outtake']),
     ('combine', 'Combine', '其他组合类',
      '把界面、图形、案例片和镜头组合起来的效果：时间线、环轨、曲线、落版、倒放……',
      None),
 ]
 categories = []
 for cid, title, name, blurb, want in CATEGORY_DEFS:
-    members = [b for b in blocks if (want is None and b['id'] not in ('words', 'data', 'transition')) or (want is not None and b['id'] in want)]
+    members = [b for b in blocks if (want is None and b['id'] not in ('words', 'data', 'outro', 'swap', 'outtake')) or (want is not None and b['id'] in want)]
     rows_c = [r for r in rows if r['blockDir'] in [b['id'] for b in members]]
     if not rows_c:
         continue

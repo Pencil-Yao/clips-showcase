@@ -9007,9 +9007,9 @@ const TRANSITION = {
   uiToBrand: tUiToBrand,
 };
 
-// Transition: the ending of a film. The ground is the dark stage, the type is paper white and
+// Outro: the ending of a film. The ground is the dark stage, the type is paper white and
 // the accent marks one thing only.
-export class Transition extends Scene {
+export class Outro extends Scene {
   build() {
     const f = this.f,
       o = this.o,
@@ -9038,5 +9038,898 @@ export class Transition extends Scene {
       x: c.x ?? 0,
       y: c.y ?? 0,
     };
+  }
+}
+
+// ---------- the stage the swaps play on ----------
+// The stage is the dark ground of the palette board. A "page" is a piece of the product drawn
+// in the light ground, so a transition reads as one page handing over to the next.
+const STG_HAIR = 'rgba(11,15,20,0.30)';
+const STG_SOFT = 'rgba(11,15,20,0.09)';
+const STG_LINE = 'rgba(11,15,20,0.40)';
+
+// one page of the product, in the light ground
+function stgPage(parent, o = {}) {
+  const g = svg('g', parent, {});
+  const x = o.x || 0,
+    y = o.y || 0,
+    w = o.w || 1920,
+    h = o.h || 1080;
+  // a page is either the light ground of the product or its dark twin
+  const dark = o.theme === 'dark';
+  const BG = dark ? '#0B0F14' : C.paper;
+  const MARK = dark ? '#F6F8FE' : '#0B0F14';
+  const HAIR = dark ? 'rgba(246,248,254,0.26)' : STG_HAIR;
+  const SOFT = dark ? 'rgba(246,248,254,0.08)' : STG_SOFT;
+  const LINE = dark ? 'rgba(246,248,254,0.46)' : STG_LINE;
+  const CARD = dark ? 'rgba(246,248,254,0.07)' : '#FFFFFF';
+  const EDGE = dark ? 'rgba(246,248,254,0.30)' : 'rgba(11,15,20,0.34)';
+  svg('rect', g, { x: x, y: y, width: w, height: h, fill: o.fill || BG });
+  const kind = o.kind || 'editorial';
+  if (kind === 'editorial') {
+    svg('rect', g, { x: x + 150, y: y + 180, width: 520, height: 46, rx: 10, fill: MARK });
+    for (let i = 0; i < 4; i++)
+      svg('rect', g, { x: x + 150, y: y + 300 + i * 38, width: 440 - i * 62, height: 14, rx: 7, fill: HAIR });
+    svg('rect', g, { x: x + 830, y: y + 150, width: 900, height: 700, rx: 20, fill: SOFT, stroke: HAIR, 'stroke-width': 2 });
+    for (let i = 0; i < 6; i++)
+      svg('rect', g, { x: x + 890, y: y + 210 + i * 96, width: 300 - i * 28, height: 26, rx: 13, fill: LINE });
+    svg('rect', g, { x: x + 830, y: y + 906, width: 900, height: 8, rx: 4, fill: HAIR });
+  } else if (kind === 'cards') {
+    for (let i = 0; i < 6; i++) {
+      const cx = x + 150 + (i % 3) * 560,
+        cy = y + 210 + Math.floor(i / 3) * 380;
+      svg('rect', g, { x: cx, y: cy, width: 490, height: 310, rx: 18, fill: CARD, stroke: EDGE, 'stroke-width': 2.6 });
+      svg('rect', g, { x: cx + 34, y: cy + 34, width: 128, height: 26, rx: 8, fill: MARK });
+      svg('rect', g, { x: cx + 34, y: cy + 84, width: 330 - i * 18, height: 14, rx: 7, fill: LINE });
+      svg('rect', g, { x: cx + 34, y: cy + 114, width: 240 - i * 14, height: 14, rx: 7, fill: HAIR });
+      svg('rect', g, { x: cx + 34, y: cy + 152, width: 422, height: 124, rx: 12, fill: SOFT, stroke: HAIR, 'stroke-width': 2 });
+    }
+  } else {
+    // a chart page: a donut and a column list. The variant keeps two pages apart.
+    const v = o.variant || 0;
+    svg('rect', g, { x: x + 150, y: y + 170, width: 420 - v * 110, height: 40, rx: 10, fill: MARK });
+    svg('circle', g, { cx: x + 960, cy: y + 540, r: 210, fill: 'none', stroke: HAIR, 'stroke-width': 46 });
+    for (let i = 0; i < 5; i++)
+      svg('rect', g, { x: x + 1320, y: y + 300 + i * 110, width: 460 - i * 54 - v * 120, height: 30, rx: 15, fill: LINE });
+    svg('rect', g, { x: x + 1320, y: y + 880, width: 460 - v * 120, height: 8, rx: 4, fill: HAIR });
+  }
+  return g;
+}
+
+// a camera for the stage scenes
+const stgCam = (sc) => (t) => {
+  const c = sc.o.cam || {};
+  const u = clamp((t - sc.t0) / Math.max(0.001, sc.t1 - sc.t0));
+  return {
+    s: lerp(c.from ?? 1, c.to ?? 1.02, E.inOutCubic(u)),
+    r: c.roll ?? 0,
+    x: c.x ?? 0,
+    y: c.y ?? 0,
+  };
+};
+
+// ---------- 1. card flip reveal: a card turns on its vertical axis and shows its number ----------
+function swCardFlip(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const n = o.count || 3;
+  const nums = o.nums || ['42%', '3.2×', '8/10'];
+  const labels = o.labels || ['转化率', '播放量', '完播率'];
+  const CW = 400,
+    CH = 500,
+    GAP = 90;
+  const x0 = 960 - (n * CW + (n - 1) * GAP) / 2;
+  const Y = 540;
+  const cards = [];
+  for (let i = 0; i < n; i++) {
+    const cx = x0 + i * (CW + GAP) + CW / 2;
+    const g = svg('g', s.svg, { opacity: 0 });
+    const front = svg('g', g, {});
+    svg('rect', front, { x: -CW / 2, y: -CH / 2, width: CW, height: CH, rx: 22, fill: C.paper });
+    svg('rect', front, { x: -CW / 2 + 34, y: -CH / 2 + 36, width: 170, height: 18, rx: 9, fill: STG_LINE });
+    for (let k = 0; k < 5; k++)
+      svg('rect', front, { x: -CW / 2 + 34, y: -CH / 2 + 92 + k * 34, width: CW - 130 - k * 22, height: 14, rx: 7, fill: STG_HAIR });
+    svg('rect', front, { x: -CW / 2 + 34, y: CH / 2 - 128, width: CW - 68, height: 90, rx: 12, fill: STG_SOFT, stroke: STG_HAIR, 'stroke-width': 2 });
+    const back = svg('g', g, { opacity: 0 });
+    svg('rect', back, { x: -CW / 2, y: -CH / 2, width: CW, height: CH, rx: 22, fill: C.bg, stroke: 'rgba(246,248,254,0.46)', 'stroke-width': 2.4 });
+    const num = svg('text', back, { x: 0, y: 36, 'font-family': 'Archivo', 'font-size': 132, 'font-weight': 800, fill: C.paper, 'text-anchor': 'middle' });
+    num.textContent = nums[i];
+    const lab = svg('text', back, { x: 0, y: 104, 'font-family': 'JBM', 'font-size': 32, 'font-weight': 500, fill: 'rgba(246,248,254,0.62)', 'text-anchor': 'middle' });
+    lab.textContent = labels[i];
+    // the light that runs over the card as it turns
+    const sheen = svg('rect', g, { x: -CW / 2, y: -CH / 2, width: 22, height: CH, fill: C.accent, opacity: 0 });
+    cards.push({ g: g, front: front, back: back, sheen: sheen, cx: cx, i: i });
+  }
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: 'rgba(246,248,254,0.45)' });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      cards.forEach((c, i) => {
+        const st = 0.08 + i * 0.2;
+        const u = clamp(tw(p, st, st + 0.5, E.inOutCubic));
+        const ang = u * 180;
+        const sx = Math.abs(Math.cos((ang * Math.PI) / 180));
+        const inOn = clamp(tw(p, st - 0.1, st + 0.06));
+        sa(c.g, 'transform', 'translate(' + c.cx.toFixed(1) + ',' + (Y + (1 - inOn) * 40).toFixed(1) + ') scale(' + sx.toFixed(4) + ',1)');
+        sa(c.g, 'opacity', inOn.toFixed(3));
+        const frontOn = ang < 90;
+        sa(c.front, 'opacity', frontOn ? '1' : '0');
+        sa(c.back, 'opacity', frontOn ? '0' : '1');
+        sa(c.sheen, 'opacity', (Math.sin((ang * Math.PI) / 180) * 0.5).toFixed(3));
+        sa(c.sheen, 'x', (-CW / 2 + (ang / 180) * CW).toFixed(1));
+      });
+      sa(note, 'opacity', tw(p, 0.7, 0.85).toFixed(3));
+      note.textContent = '卡片沿竖轴翻面 · 正面是界面，背面是结论';
+    },
+  };
+}
+
+// ---------- 2. card flock tumble: three cards fly in, stand, then rush into the centre ----------
+function swCardFlock(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const CW = 340,
+    CH = 440;
+  const slots = [
+    [700, 610],
+    [960, 470],
+    [1220, 330],
+  ];
+  const starts = [
+    [-1500, -240],
+    [1780, 400],
+    [-1380, 980],
+  ];
+  const ctrls = [
+    [-560, 80],
+    [1560, 40],
+    [-420, 640],
+  ];
+  const cards = slots.map((sl, i) => {
+    const g = svg('g', s.svg, { opacity: 0 });
+    svg('rect', g, { x: -CW / 2, y: -CH / 2, width: CW, height: CH, rx: 20, fill: C.paper });
+    svg('rect', g, { x: -CW / 2 + 28, y: -CH / 2 + 30, width: 140, height: 16, rx: 8, fill: STG_LINE });
+    for (let k = 0; k < 4; k++)
+      svg('rect', g, { x: -CW / 2 + 28, y: -CH / 2 + 80 + k * 30, width: CW - 100 - k * 20, height: 12, rx: 6, fill: STG_HAIR });
+    svg('rect', g, { x: -CW / 2 + 28, y: CH / 2 - 112, width: CW - 56, height: 76, rx: 12, fill: STG_SOFT, stroke: STG_HAIR, 'stroke-width': 2 });
+    return { g: g, sl: sl, i: i };
+  });
+  // the smoke ring the cards burst into
+  const rings = [];
+  for (let i = 0; i < 5; i++) rings.push(svg('circle', s.svg, { cx: 960, cy: 470, r: 0, fill: 'none', stroke: C.paper, 'stroke-width': 3, opacity: 0 }));
+  const word = dText(s.svg, 'SOLGRID', 960, 610, { family: 'Archivo', size: 230, weight: 800, fill: C.accent, anchor: 'middle' });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const turn = tw(p, 0.45, 0.62, E.lin);
+      const rush = tw(p, 0.62, 0.74, E.inCubic);
+      cards.forEach((c, i) => {
+        const st = 0.05 + i * 0.06;
+        const u = clamp(tw(p, st, st + 0.34, E.outCubic));
+        const a = starts[i],
+          b = ctrls[i],
+          d = c.sl;
+        const q = qb(a, b, d, u);
+        const x = lerp(q[0], 960, rush);
+        const y = lerp(q[1], 470, rush);
+        const sc = (0.86 + 0.14 * u) * (1 - 0.55 * rush);
+        const rot = (1 - u) * (i % 2 ? 26 : -26) + Math.sin(turn * 6 + i) * 3 * (1 - rush);
+        sa(c.g, 'transform', 'translate(' + x.toFixed(1) + ',' + y.toFixed(1) + ') rotate(' + rot.toFixed(2) + ') scale(' + sc.toFixed(3) + ')');
+        sa(c.g, 'opacity', (clamp(tw(p, st, st + 0.08)) * (1 - rush)).toFixed(3));
+      });
+      // the ring blooms out of the place the cards vanished
+      const ringU = tw(p, 0.72, 0.94, E.outCubic);
+      rings.forEach((r, i) => {
+        const k = clamp((ringU - i * 0.05) / 0.6);
+        sa(r, 'r', (60 + k * 620).toFixed(1));
+        sa(r, 'opacity', (ringU > 0 ? (1 - k) * 0.55 : 0).toFixed(3));
+        sa(r, 'stroke-width', (3 + (1 - k) * 5).toFixed(1));
+      });
+      const wU = tw(p, 0.76, 0.9, E.outCubic);
+      sa(word, 'opacity', wU.toFixed(3));
+      sa(word, 'transform', 'translate(' + (-wU * 260).toFixed(1) + ',0) translate(960,610) scale(' + (0.94 + 0.06 * wU).toFixed(3) + ') translate(-960,-610)');
+    },
+  };
+}
+
+// ---------- 3. circle match iris: the page opens from a circle in it ----------
+function swCircleIris(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const cid = 'swIris' + ++TR_UID;
+  const defs = svg('defs', s.svg, {});
+  const cp = svg('clipPath', defs, { id: cid });
+  const iris = svg('circle', cp, { cx: 960, cy: 540, r: 0 });
+  const pageA = stgPage(s.svg, { kind: 'chart', variant: 0 });
+  const pageB = svg('g', s.svg, { 'clip-path': 'url(#' + cid + ')' });
+  stgPage(pageB, { kind: 'chart', variant: 1, theme: 'dark' });
+  // the arc that carries over from the first page to the second
+  const arcA = svg('circle', s.svg, { cx: 960, cy: 540, r: 210, fill: 'none', stroke: C.accent, 'stroke-width': 46, 'stroke-linecap': 'round', opacity: 0 });
+  const arcB = svg('circle', s.svg, { cx: 960, cy: 540, r: 210, fill: 'none', stroke: C.accent, 'stroke-width': 46, 'stroke-linecap': 'round', opacity: 0 });
+  const C0 = 2 * Math.PI * 210;
+  sa(arcA, 'stroke-dasharray', C0.toFixed(1));
+  sa(arcB, 'stroke-dasharray', C0.toFixed(1));
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: 'rgba(246,248,254,0.45)' });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const open = tw(p, 0.24, 0.5, E.inOutCubic);
+      sa(iris, 'r', (open * 1500).toFixed(1));
+      // the arc sweeps to 120 degrees on the first page and keeps going on the second
+      const a1 = tw(p, 0.05, 0.26, E.outCubic) * 120;
+      sa(arcA, 'stroke-dashoffset', (C0 * (1 - a1 / 360)).toFixed(1));
+      sa(arcA, 'opacity', (1 - tw(p, 0.26, 0.34)).toFixed(3));
+      const a2 = tw(p, 0.3, 0.62, E.outCubic) * 150;
+      sa(arcB, 'stroke-dashoffset', (C0 * (1 - (120 + a2) / 360)).toFixed(1));
+      sa(arcB, 'opacity', tw(p, 0.28, 0.36).toFixed(3));
+      sa(note, 'opacity', tw(p, 0.66, 0.8).toFixed(3));
+      note.textContent = '光圈从圆心炸开 · 同一张圆图接在同一个圆上';
+    },
+  };
+}
+
+// ---------- 4. bottom push stack wipe: the next page pushes the last one off the top ----------
+function swBottomPush(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const a = svg('g', s.svg, {});
+  stgPage(a, { kind: 'editorial' });
+  const b = svg('g', s.svg, {});
+  stgPage(b, { kind: 'cards' });
+  const c = svg('g', s.svg, {});
+  stgPage(c, { kind: 'chart' });
+  // the edge of the stack that is pushing in: the one accent of this clip
+  const edge = svg('rect', b, { x: 650, y: 0, width: 620, height: 12, rx: 6, fill: C.accent, opacity: 0 });
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: INK });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const p1 = tw(p, 0.08, 0.36, E.inOutCubic);
+      const p2 = tw(p, 0.52, 0.8, E.inOutCubic);
+      sa(a, 'transform', 'translate(0,' + (-p1 * 1080).toFixed(1) + ')');
+      sa(b, 'transform', 'translate(0,' + ((1 - p1) * 1080 - p2 * 1080).toFixed(1) + ')');
+      sa(c, 'transform', 'translate(0,' + ((1 - p2) * 1080).toFixed(1) + ')');
+      sa(edge, 'opacity', (p1 > 0 && p1 < 1 ? 0.9 * Math.min(1, (1 - p1) * 5) : 0).toFixed(3));
+      sa(note, 'opacity', tw(p, 0.86, 0.95).toFixed(3));
+      note.textContent = '新页连底色从底边整屏上推 · 旧页被物理顶出画外';
+    },
+  };
+}
+
+// ---------- 5. barn door split: the old page splits in two and slides away ----------
+function swBarnDoor(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const lid = 'swDoor' + ++TR_UID;
+  const defs = svg('defs', s.svg, {});
+  const cl = svg('clipPath', defs, { id: lid + 'L' });
+  svg('rect', cl, { x: 0, y: 0, width: 960, height: 1080 });
+  const cr = svg('clipPath', defs, { id: lid + 'R' });
+  svg('rect', cr, { x: 960, y: 0, width: 960, height: 1080 });
+  const back = svg('g', s.svg, {});
+  stgPage(back, { kind: 'cards' });
+  const left = svg('g', s.svg, { 'clip-path': 'url(#' + lid + 'L)' });
+  stgPage(left, { kind: 'editorial' });
+  const right = svg('g', s.svg, { 'clip-path': 'url(#' + lid + 'R)' });
+  stgPage(right, { kind: 'editorial' });
+  const seam = svg('rect', s.svg, { x: 956, y: 0, width: 8, height: 1080, fill: C.accent, opacity: 0 });
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: INK });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const open = tw(p, 0.14, 0.46, E.inOutCubic);
+      sa(left, 'transform', 'translate(' + (-open * 1060).toFixed(1) + ',0)');
+      sa(right, 'transform', 'translate(' + (open * 1060).toFixed(1) + ',0)');
+      sa(seam, 'opacity', (Math.sin(open * Math.PI) * 0.9).toFixed(3));
+      sa(note, 'opacity', tw(p, 0.6, 0.74).toFixed(3));
+      note.textContent = '旧页裂成两半滑出 · 新页从中间迎上';
+    },
+  };
+}
+
+// ---------- 6. ink bleed reveal: a wet edge eats the old page ----------
+function swInkBleed(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const rand = rng(o.seed || 31);
+  const N = 200;
+  const pts = [];
+  const ph = [rand() * 6.28, rand() * 6.28, rand() * 6.28];
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const r = 1 + 0.1 * Math.sin(5 * a + ph[0]) + 0.07 * Math.sin(11 * a + ph[1]) + 0.05 * Math.sin(23 * a + ph[2]);
+    pts.push([960 + Math.cos(a) * r * 760, 540 + Math.sin(a) * r * 480]);
+  }
+  const d = 'M' + pts.map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' L') + ' Z';
+  const cid = 'swBleed' + ++TR_UID;
+  const defs = svg('defs', s.svg, {});
+  const cp = svg('clipPath', defs, { id: cid });
+  const cpPath = svg('path', cp, { d: d });
+  const pageA = stgPage(s.svg, { kind: 'editorial' });
+  // the new page lives inside the bleeding edge, and the edge is what grows
+  const bleed = svg('g', s.svg, { 'clip-path': 'url(#' + cid + ')', opacity: 0 });
+  stgPage(bleed, { kind: 'chart' });
+  const wet = svg('path', s.svg, { d: d, fill: 'none', stroke: C.accent, 'stroke-width': 7, 'stroke-linejoin': 'round' });
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: 'rgba(246,248,254,0.45)' });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const bleedU = tw(p, 0.16, 0.62, E.outCubic);
+      const k = Math.max(0.001, bleedU);
+      sa(cpPath, 'transform', 'translate(960,540) scale(' + k.toFixed(4) + ') translate(-960,-540)');
+      sa(wet, 'transform', 'translate(960,540) scale(' + k.toFixed(4) + ') translate(-960,-540)');
+      sa(bleed, 'opacity', bleedU > 0 ? 1 : 0);
+      sa(pageA, 'opacity', (1 - tw(p, 0.5, 0.62)).toFixed(3));
+      sa(wet, 'stroke-width', (7 + 6 * (1 - bleedU)).toFixed(1));
+      sa(note, 'opacity', tw(p, 0.7, 0.84).toFixed(3));
+      note.textContent = '须状渗边洇开 · 旧景被墨吃掉，新景从湿边里长出来';
+    },
+  };
+}
+
+// ---------- 7. tear streak: sixteen strips tear apart and the cut hides inside them ----------
+function swTearStreak(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const rand = rng(o.seed || 37);
+  const N = 16;
+  const H = 1080 / N;
+  const pageA = stgPage(s.svg, { kind: 'editorial' });
+  const pageB = stgPage(s.svg, { kind: 'cards' });
+  sa(pageB, 'opacity', 0);
+  const strips = [];
+  for (let i = 0; i < N; i++) {
+    const cid = 'swTear' + ++TR_UID;
+    const defs = svg('defs', s.svg, {});
+    const cp = svg('clipPath', defs, { id: cid });
+    svg('rect', cp, { x: 0, y: i * H, width: 1920, height: H + 1 });
+    const g = svg('g', s.svg, { 'clip-path': 'url(#' + cid + ')' });
+    const copy = stgPage(g, { kind: 'editorial' });
+    const edge = svg('rect', s.svg, { x: -4, y: i * H, width: 8, height: H, fill: C.accent, opacity: 0 });
+    strips.push({ g: g, copy: copy, edge: edge, dx: (rand() - 0.5) * 2, i: i });
+  }
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: INK });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const tear = tw(p, 0.2, 0.46, E.inQuad);
+      const cut = p > 0.52;
+      sa(pageA, 'opacity', cut ? 0 : 1);
+      sa(pageB, 'opacity', cut ? 1 : 0);
+      strips.forEach((s2) => {
+        const j = Math.sin(p * 46 + s2.i * 1.7) * (1 - tear) * 14;
+        const dx = s2.dx * tear * 340 + j;
+        sa(s2.copy, 'transform', 'translate(' + dx.toFixed(1) + ',0)');
+        sa(s2.g, 'opacity', cut ? 0 : 1);
+        sa(s2.edge, 'opacity', cut ? 0 : (tear * 0.85).toFixed(3));
+        sa(s2.edge, 'transform', 'translate(' + (dx > 0 ? dx : 1920 + dx).toFixed(1) + ',0)');
+      });
+      sa(note, 'opacity', tw(p, 0.6, 0.74).toFixed(3));
+      note.textContent = '十六横条错位抖动 · 硬切藏在撕开的缝里';
+    },
+  };
+}
+
+// ---------- 8. blinds slice: twelve blades turn into a wave and the page changes ----------
+function swBlindsSlice(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const n = o.blades || 12;
+  const BW = 1920 / n;
+  const pageA = stgPage(s.svg, { kind: 'editorial' });
+  const blades = [];
+  for (let i = 0; i < n; i++) {
+    const cid = 'swBlind' + ++TR_UID;
+    const defs = svg('defs', s.svg, {});
+    const cp = svg('clipPath', defs, { id: cid });
+    svg('rect', cp, { x: i * BW, y: 0, width: BW, height: 1080 });
+    const g = svg('g', s.svg, { 'clip-path': 'url(#' + cid + ')', opacity: 0 });
+    stgPage(g, { kind: 'cards' });
+    const light = svg('rect', s.svg, { x: i * BW, y: 0, width: 7, height: 1080, fill: C.accent, opacity: 0 });
+    blades.push({ g: g, light: light, i: i, cx: i * BW + BW / 2 });
+  }
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: INK });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      blades.forEach((b, i) => {
+        const st = 0.1 + (i / n) * 0.56;
+        const u = clamp(tw(p, st, st + 0.2, E.inOutCubic));
+        const ang = u * 180;
+        const sx = Math.abs(Math.cos((ang * Math.PI) / 180));
+        sa(b.g, 'transform', 'translate(' + b.cx.toFixed(1) + ',0) scale(' + Math.max(0.02, sx).toFixed(4) + ',1) translate(' + (-b.cx).toFixed(1) + ',0)');
+        sa(b.g, 'opacity', (u > 0.5 ? 1 : 0).toFixed(3));
+        sa(b.light, 'opacity', (Math.sin((ang * Math.PI) / 180) * 0.95).toFixed(3));
+      });
+      sa(note, 'opacity', tw(p, 0.8, 0.92).toFixed(3));
+      note.textContent = '十二根叶片错峰翻面成波 · 波扫过的地方换成新页';
+    },
+  };
+}
+
+// ---------- 9. mosaic reframe: twelve tiles keep changing their layout ----------
+function swMosaicReframe(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const TW = 380,
+    TH = 250;
+  const grid = [];
+  for (let i = 0; i < 12; i++) {
+    const c = i % 4,
+      r = Math.floor(i / 4);
+    grid.push([150 + c * (TW + 40), 120 + r * (TH + 40), TW, TH]);
+  }
+  const mosaic = [
+    [150, 300, 760, 500],
+    [950, 140, 380, 230],
+    [1370, 140, 380, 230],
+    [950, 400, 380, 230],
+    [1370, 400, 380, 230],
+    [950, 660, 380, 230],
+    [1370, 660, 380, 230],
+    [150, 840, 380, 180],
+    [570, 840, 380, 180],
+    [990, 920, 380, 110],
+    [1410, 920, 340, 110],
+    [150, 120, 540, 150],
+  ];
+  const diagonal = [];
+  for (let i = 0; i < 12; i++) diagonal.push([180 + i * 132, 120 + i * 66, 330, 210]);
+  const tiles = [];
+  for (let i = 0; i < 12; i++) {
+    const g = svg('g', s.svg, {});
+    const r = svg('rect', g, { x: 0, y: 0, width: TW, height: TH, rx: 14, fill: C.paper, stroke: STG_LINE, 'stroke-width': 2 });
+    svg('rect', g, { x: 22, y: 22, width: TW * 0.4, height: 14, rx: 7, fill: STG_LINE });
+    for (let k = 0; k < 2; k++)
+      svg('rect', g, { x: 22, y: 64 + k * 26, width: (TW - 60) * (1 - k * 0.35), height: 10, rx: 5, fill: STG_HAIR });
+    tiles.push({ g: g, r: r, i: i });
+  }
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: 'rgba(246,248,254,0.45)' });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const u1 = tw(p, 0.2, 0.46, E.inOutCubic);
+      const u2 = tw(p, 0.62, 0.86, E.inOutCubic);
+      tiles.forEach((tl, i) => {
+        const st = (i % 4) * 0.015;
+        const a = clamp((u1 - st) / (1 - st));
+        const b = clamp((u2 - st) / (1 - st));
+        const L = (k) => {
+          const A = grid[k],
+            B = mosaic[k];
+          const Cc = diagonal[k];
+          const x = lerp(lerp(A[0], B[0], a), Cc[0], b);
+          const y = lerp(lerp(A[1], B[1], a), Cc[1], b);
+          const w = lerp(lerp(A[2], B[2], a), Cc[2], b);
+          const h = lerp(lerp(A[3], B[3], a), Cc[3], b);
+          return [x, y, w, h];
+        };
+        const [x, y, w, h] = L(i);
+        sa(tl.g, 'transform', 'translate(' + x.toFixed(1) + ',' + y.toFixed(1) + ')');
+        sa(tl.r, 'width', w.toFixed(1));
+        sa(tl.r, 'height', h.toFixed(1));
+        sa(tl.g, 'opacity', (0.94 - 0.04 * b).toFixed(3));
+        // the feature tile is the one the accent marks, and only in the mosaic layout
+        const feature = i === 0 ? a : 0;
+        sa(tl.r, 'fill', mixc(C.paper, C.accent, feature * 0.85));
+      });
+      sa(note, 'opacity', tw(p, 0.9, 0.98).toFixed(3));
+      note.textContent = '十二张瓦片在网格、瀑布与对角串之间连续变形';
+    },
+  };
+}
+
+// ---------- 10. line carry: the progress line carries the camera into the next card ----------
+function swLineCarry(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const A = svg('g', s.svg, {});
+  stgPage(A, { kind: 'editorial' });
+  // the progress bar at the bottom of the first page
+  svg('rect', A, { x: 150, y: 936, width: 1540, height: 10, rx: 5, fill: STG_HAIR });
+  const fill = svg('rect', A, { x: 150, y: 936, width: 0, height: 10, rx: 5, fill: C.bg });
+  // the line that carries on, turns the corner and frames the next scene
+  const line = svg('path', A, {
+    d: 'M150,941 L2180,941 L2180,240 L3260,240 L3260,900 L2180,900',
+    fill: 'none',
+    stroke: C.accent,
+    'stroke-width': 7,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    opacity: 0,
+  });
+  const len = line.getTotalLength ? line.getTotalLength() : 5500;
+  sa(line, 'stroke-dasharray', len.toFixed(0));
+  const B = svg('g', s.svg, { opacity: 0 });
+  svg('rect', B, { x: 260, y: 240, width: 1080, height: 660, rx: 22, fill: C.paper, stroke: 'rgba(11,15,20,0.34)', 'stroke-width': 2.4 });
+  svg('rect', B, { x: 320, y: 300, width: 420, height: 34, rx: 8, fill: C.bg });
+  for (let i = 0; i < 4; i++)
+    svg('rect', B, { x: 320, y: 380 + i * 34, width: 780 - i * 90, height: 14, rx: 7, fill: STG_HAIR });
+  svg('rect', B, { x: 320, y: 560, width: 960, height: 280, rx: 14, fill: STG_SOFT, stroke: STG_HAIR, 'stroke-width': 2 });
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: 'rgba(246,248,254,0.45)' });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const barU = tw(p, 0.04, 0.26, E.outCubic);
+      sa(fill, 'width', (1540 * barU).toFixed(1));
+      const lineU = tw(p, 0.24, 0.42, E.inOutCubic);
+      sa(line, 'opacity', lineU > 0 ? 1 : 0);
+      sa(line, 'stroke-dashoffset', (len * (1 - lineU)).toFixed(1));
+      const pan = tw(p, 0.42, 0.74, E.inOutCubic);
+      sa(A, 'transform', 'translate(' + (-pan * 1920).toFixed(1) + ',0)');
+      sa(B, 'transform', 'translate(' + (1920 - pan * 1920).toFixed(1) + ',0)');
+      sa(B, 'opacity', tw(p, 0.62, 0.78).toFixed(3));
+      sa(note, 'opacity', tw(p, 0.84, 0.94).toFixed(3));
+      note.textContent = '进度线冲出画面 · 镜头跟线横移，线拐角围出新场景的卡框';
+    },
+  };
+}
+
+// ---------- 11. gradient transition: the ground changes from linear to radial to conic ----------
+function swGradientTransition(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const INKC = '#0B0F14',
+    PAPC = '#F6F8FE',
+    ACCC = '#C6FF3D';
+  const defs = svg('defs', s.svg, {});
+  const lin = svg('linearGradient', defs, { id: 'swLin' + TR_UID, x1: 0, y1: 0, x2: 1, y2: 1, gradientTransform: 'rotate(0 0.5 0.5)' });
+  const ls = [
+    { o: 0, c: INKC },
+    { o: 0.4, c: INKC },
+    { o: 0.5, c: ACCC },
+    { o: 0.6, c: PAPC },
+    { o: 1, c: PAPC },
+  ];
+  const linStops = ls.map((x) => svg('stop', lin, { offset: x.o, 'stop-color': x.c }));
+  const rad = svg('radialGradient', defs, { id: 'swRad' + TR_UID, cx: 0.5, cy: 0.5, r: 0.7 });
+  const radStops = ls.map((x) => svg('stop', rad, { offset: x.o, 'stop-color': x.c }));
+  const linLayer = svg('rect', s.svg, { x: -460, y: -460, width: 2840, height: 2000, fill: 'url(#' + lin.id + ')' });
+  const radLayer = svg('rect', s.svg, { x: -460, y: -460, width: 2840, height: 2000, fill: 'url(#' + rad.id + ')', opacity: 0 });
+  // conic: a fan of wedges, the closest an svg can get
+  const conic = svg('g', s.svg, { opacity: 0 });
+  const WED = 24;
+  for (let i = 0; i < WED; i++) {
+    const a0 = (i / WED) * Math.PI * 2,
+      a1 = ((i + 1.04) / WED) * Math.PI * 2;
+    const R = 1500;
+    const p0 = [960 + Math.cos(a0) * R, 540 + Math.sin(a0) * R];
+    const p1 = [960 + Math.cos(a1) * R, 540 + Math.sin(a1) * R];
+    const k = i / (WED - 1);
+    const col = k < 0.34 ? mixc(INKC, ACCC, k / 0.34) : k < 0.67 ? mixc(ACCC, PAPC, (k - 0.34) / 0.33) : mixc(PAPC, INKC, (k - 0.67) / 0.33);
+    svg('path', conic, { d: 'M960,540 L' + p0[0].toFixed(1) + ',' + p0[1].toFixed(1) + ' L' + p1[0].toFixed(1) + ',' + p1[1].toFixed(1) + ' Z', fill: col });
+  }
+  const plate = svg('rect', s.svg, { x: 150, y: 946, width: 1160, height: 66, rx: 12, fill: 'rgba(11,15,20,0.62)', opacity: 0 });
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: 'rgba(246,248,254,0.86)' });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      // linear: the angle turns and the accent stop travels
+      const a = tw(p, 0.0, 0.36, E.inOutCubic);
+      sa(lin, 'gradientTransform', 'rotate(' + (a * 120).toFixed(1) + ' 0.5 0.5)');
+      linStops[2].setAttribute('offset', (0.3 + a * 0.4).toFixed(3));
+      // radial: the centre slides and the radius breathes
+      const b = tw(p, 0.33, 0.68, E.inOutCubic);
+      sa(rad, 'cx', (0.2 + b * 0.6).toFixed(3));
+      sa(rad, 'cy', (0.3 + b * 0.4).toFixed(3));
+      sa(rad, 'r', (0.5 + b * 0.35).toFixed(3));
+      radStops[2].setAttribute('offset', (0.3 + b * 0.4).toFixed(3));
+      // conic: the fan spins
+      const c = tw(p, 0.66, 1.0, E.inOutCubic);
+      sa(conic, 'transform', 'translate(960,540) rotate(' + (c * 220).toFixed(1) + ') translate(-960,-540)');
+      sa(linLayer, 'opacity', (1 - tw(p, 0.3, 0.45)).toFixed(3));
+      sa(radLayer, 'opacity', (tw(p, 0.32, 0.46) * (1 - tw(p, 0.62, 0.76))).toFixed(3));
+      sa(conic, 'opacity', tw(p, 0.64, 0.78).toFixed(3));
+      sa(plate, 'opacity', (tw(p, 0.8, 0.92) * 0.9).toFixed(3));
+      sa(note, 'opacity', (tw(p, 0.8, 0.92) * 0.9).toFixed(3));
+      note.textContent = 'linear → radial → conic · 角度、色标、中心逐参数插值';
+    },
+  };
+}
+
+// ---------- 12. hidden cut: two pages slam together and the cut hides in the impact ----------
+function swHiddenCut(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const pageC = stgPage(s.svg, { kind: 'chart' });
+  const A = svg('g', s.svg, {});
+  stgPage(A, { kind: 'editorial' });
+  const B = svg('g', s.svg, {});
+  stgPage(B, { kind: 'cards' });
+  const flash = svg('rect', s.svg, { x: -460, y: -460, width: 2840, height: 2000, fill: '#FFFFFF', opacity: 0 });
+  const ring = svg('circle', s.svg, { cx: 960, cy: 540, r: 40, fill: 'none', stroke: C.accent, 'stroke-width': 8, opacity: 0 });
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: INK });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const a = tw(p, 0.04, 0.42, E.inCubic);
+      const b = tw(p, 0.1, 0.48, E.inCubic);
+      sa(A, 'transform', 'translate(' + ((1 - a) * 1920).toFixed(1) + ',0)');
+      sa(B, 'transform', 'translate(' + (-(1 - b) * 1920).toFixed(1) + ',0)');
+      const hit = clamp(tw(p, 0.46, 0.52));
+      sa(pageC, 'opacity', p > 0.52 ? 1 : 0);
+      sa(A, 'opacity', p > 0.52 ? 0 : 1);
+      sa(B, 'opacity', p > 0.52 ? 0 : 1);
+      sa(flash, 'opacity', (hit * (1 - tw(p, 0.52, 0.62)) * 0.62).toFixed(3));
+      // the shock ring: it is born on the impact, rides over the flash and runs out
+      const ringU = tw(p, 0.46, 0.88, E.outCubic);
+      sa(ring, 'r', (56 + ringU * 980).toFixed(1));
+      sa(ring, 'opacity', (ringU > 0 ? Math.min(1, (1 - ringU) * 6) * 0.95 : 0).toFixed(3));
+      sa(ring, 'stroke-width', (13 * (1 - ringU) + 2).toFixed(1));
+      sa(note, 'opacity', tw(p, 0.82, 0.92).toFixed(3));
+      note.textContent = '对撞开屏 · 撞击那一帧把剪切藏了起来';
+    },
+  };
+}
+
+// ---------- 13. white flash logo: a flash turns the metal wordmark into a flat one ----------
+function swWhiteFlashLogo(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const word = 'SOLGRID';
+  const WS = 150;
+  const cx = 960,
+    cy = 560;
+  const letters = tLetters(s, word, { family: 'Archivo', size: WS, weight: 800, cx: cx });
+  const face = svg('g', s.svg, {});
+  letters.forEach((L) => {
+    const e = svg('text', face, { x: L.x, y: cy + WS * 0.36, 'font-family': 'Archivo', 'font-size': WS, 'font-weight': 800, fill: C.paper });
+    e.textContent = L.ch;
+  });
+  // the metallic sheen: a band that runs across the wordmark
+  const bandId = 'swBand' + ++TR_UID;
+  const defs = svg('defs', s.svg, {});
+  const cp = svg('clipPath', defs, { id: bandId });
+  const band = svg('rect', cp, { x: -1200, y: cy - 160, width: 150, height: 320, transform: 'rotate(-18 ' + cx + ' ' + cy + ')' });
+  const sheen = svg('g', s.svg, { 'clip-path': 'url(#' + bandId + ')' });
+  letters.forEach((L) => {
+    const e = svg('text', sheen, { x: L.x, y: cy + WS * 0.36, 'font-family': 'Archivo', 'font-size': WS, 'font-weight': 800, fill: C.accent });
+    e.textContent = L.ch;
+  });
+  const icon = brandIcon(s.svg, { h: 230 });
+  sa(icon, 'transform', 'translate(' + cx + ',' + (cy - 250) + ')');
+  const flash = svg('rect', s.svg, { x: -460, y: -460, width: 2840, height: 2000, fill: '#FFFFFF', opacity: 0 });
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: 'rgba(246,248,254,0.45)' });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const charge = tw(p, 0.02, 0.34, E.inOutCubic);
+      const f = tw(p, 0.36, 0.5, E.outQuad);
+      const back = tw(p, 0.5, 0.72, E.outCubic);
+      // the sheen sweeps in from the right and closes on the centre
+      const bx = lerp(cx + 1100, cx, charge);
+      sa(band, 'x', bx.toFixed(1));
+      sa(sheen, 'opacity', (1 - tw(p, 0.42, 0.54)).toFixed(3));
+      sa(flash, 'opacity', (f * (1 - back)).toFixed(3));
+      sa(face, 'opacity', (1 - tw(p, 0.34, 0.46) * 0.15).toFixed(3));
+      sa(icon, 'opacity', (0.9 + 0.1 * (1 - charge)).toFixed(3));
+      sa(note, 'opacity', tw(p, 0.76, 0.9).toFixed(3));
+      note.textContent = '白闪过曝 · 同一位置已经是扁平版字标';
+    },
+  };
+}
+
+// ---------- 14. mask wipe: the camera goes through a window in the page ----------
+function swMaskWipe(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const cid = 'swMask' + ++TR_UID;
+  const defs = svg('defs', s.svg, {});
+  const cp = svg('clipPath', defs, { id: cid });
+  const win = svg('rect', cp, { x: 640, y: 320, width: 640, height: 440, rx: 28 });
+  const pageA = stgPage(s.svg, { kind: 'editorial' });
+  const hole = svg('g', s.svg, { 'clip-path': 'url(#' + cid + ')' });
+  stgPage(hole, { kind: 'chart' });
+  const frame = svg('rect', s.svg, { x: 640, y: 320, width: 640, height: 440, rx: 28, fill: 'none', stroke: C.accent, 'stroke-width': 6, opacity: 0 });
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: INK });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const open = tw(p, 0.2, 0.76, E.inOutCubic);
+      const k = lerp(0.12, 3.6, open);
+      sa(win, 'transform', 'translate(960,540) scale(' + k.toFixed(4) + ') translate(-960,-540)');
+      sa(frame, 'transform', 'translate(960,540) scale(' + k.toFixed(4) + ') translate(-960,-540)');
+      sa(frame, 'opacity', (1 - tw(p, 0.6, 0.76)).toFixed(3));
+      sa(pageA, 'opacity', (1 - tw(p, 0.62, 0.8)).toFixed(3));
+      sa(note, 'opacity', tw(p, 0.84, 0.94).toFixed(3));
+      note.textContent = '镜头穿过窗形遮罩 · 下一场从窗口里接上来';
+    },
+  };
+}
+
+const SWAP = {
+  cardFlip: swCardFlip,
+  cardFlock: swCardFlock,
+  circleIris: swCircleIris,
+  bottomPush: swBottomPush,
+  barnDoor: swBarnDoor,
+  inkBleed: swInkBleed,
+  tearStreak: swTearStreak,
+  blindsSlice: swBlindsSlice,
+  mosaicReframe: swMosaicReframe,
+  lineCarry: swLineCarry,
+  gradientTransition: swGradientTransition,
+  hiddenCut: swHiddenCut,
+  whiteFlashLogo: swWhiteFlashLogo,
+  maskWipe: swMaskWipe,
+};
+
+// Swap: a scene hands over to the next one. Two pages on the dark stage, and the handover
+// itself is the effect: a flip, an iris, a push, a tear.
+export class Swap extends Scene {
+  build() {
+    const f = this.f,
+      o = this.o,
+      r = this.root;
+    this.pre = o.pre ?? 0.03;
+    f.ground(this.t0 - this.pre, this.t1, C.bg);
+    this.noGrid = true;
+    this.svg = svg('svg', r, {
+      class: 'full abs',
+      viewBox: '0 0 1920 1080',
+      style: 'overflow:visible',
+    });
+    svg('rect', this.svg, { x: -460, y: -460, width: 2840, height: 2000, fill: C.bg });
+    const fn = SWAP[o.style || 'cardFlip'] || SWAP.cardFlip;
+    this.d = fn(this, o);
+  }
+  update(t) {
+    this.d.update(t);
+  }
+  cam(t) {
+    return stgCam(this)(t);
+  }
+}
+
+// ---------- 1. fracture fly out: the pieces gather, then leave faster than they came ----------
+function otFractureFlyout(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const rand = rng(o.seed || 41);
+  const N = o.shards || 150;
+  const shards = [];
+  for (let i = 0; i < N; i++) {
+    const ang = (i / N) * Math.PI * 2;
+    const r = 300 + (rand() - 0.5) * 70;
+    const tx = 960 + Math.cos(ang) * r;
+    const ty = 540 + Math.sin(ang) * r * 0.62;
+    const g = svg('g', s.svg, { opacity: 0 });
+    const w = 16 + rand() * 26;
+    svg('path', g, {
+      d: 'M' + (-w / 2).toFixed(1) + ',' + (-w / 2).toFixed(1) + ' L' + (w / 2).toFixed(1) + ',' + (-w / 4).toFixed(1) + ' L' + (w / 6).toFixed(1) + ',' + (w / 2).toFixed(1) + ' Z',
+      fill: C.paper,
+    });
+    shards.push({
+      g: g,
+      tx: tx,
+      ty: ty,
+      sx: 160 + rand() * 1700,
+      sy: 80 + rand() * 920,
+      rot: rand() * 360,
+      spin: (rand() - 0.5) * 900,
+      st: rand() * 0.1,
+    });
+  }
+  const ring = svg('ellipse', s.svg, { cx: 960, cy: 540, rx: 300, ry: 186, fill: 'none', stroke: C.accent, 'stroke-width': 6, opacity: 0 });
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: 'rgba(246,248,254,0.45)' });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const inU = tw(p, 0.04, 0.4, E.outCubic);
+      const outU = tw(p, 0.52, 0.9, E.inQuad);
+      shards.forEach((sh) => {
+        const u = clamp((inU - sh.st) / (1 - sh.st));
+        const bx = lerp(sh.sx, sh.tx, u);
+        const by = lerp(sh.sy, sh.ty, u);
+        const dx = bx - 960,
+          dy = by - 540;
+        const len = Math.max(1, Math.hypot(dx, dy));
+        const x = bx + (dx / len) * outU * outU * 1900;
+        const y = by + (dy / len) * outU * outU * 1900;
+        const rot = sh.rot + sh.spin * (u * 0.6 + outU * outU * 1.4);
+        const sc = (0.7 + 0.3 * u) * (1 + outU * 0.6);
+        sa(sh.g, 'transform', 'translate(' + x.toFixed(1) + ',' + y.toFixed(1) + ') rotate(' + rot.toFixed(1) + ') scale(' + sc.toFixed(3) + ')');
+        sa(sh.g, 'opacity', (clamp(u * 3) * (1 - outU)).toFixed(3));
+      });
+      sa(ring, 'opacity', (clamp(tw(p, 0.3, 0.42)) * (1 - tw(p, 0.5, 0.62))).toFixed(3));
+      sa(note, 'opacity', tw(p, 0.2, 0.34).toFixed(3));
+      note.textContent = '碎片先聚成一个形，再反向加速旋转飞出画面';
+    },
+  };
+}
+
+// ---------- 2. text as mask: the wordform takes the screen over ----------
+function otTextAsMask(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const word = o.mark || 'SOLGRID';
+  const WS = 300;
+  const cid = 'otMask' + ++TR_UID;
+  const defs = svg('defs', s.svg, {});
+  const cp = svg('clipPath', defs, { id: cid });
+  const ct = svg('text', cp, { x: 960, y: 660, 'font-family': 'Archivo', 'font-size': WS, 'font-weight': 800, 'text-anchor': 'middle', fill: '#000000' });
+  ct.textContent = word;
+  // the world that is only visible inside the letters
+  const inner = svg('g', s.svg, { 'clip-path': 'url(#' + cid + ')' });
+  const rand = rng(o.seed || 53);
+  for (let i = 0; i < 90; i++) {
+    const x = 120 + rand() * 1680;
+    const y = 160 + rand() * 700;
+    const w = 30 + rand() * 150;
+    const h = 12 + rand() * 26;
+    svg('rect', inner, { x: x, y: y, width: w, height: h, rx: 4, fill: i % 9 === 0 ? C.accent : i % 3 === 0 ? '#F6F8FE' : 'rgba(246,248,254,0.46)' });
+  }
+  const outline = svg('text', s.svg, { x: 960, y: 660, 'font-family': 'Archivo', 'font-size': WS, 'font-weight': 800, 'text-anchor': 'middle', fill: 'none', stroke: C.paper, 'stroke-width': 4, opacity: 0 });
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: 'rgba(246,248,254,0.45)' });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const zoom = tw(p, 0.24, 0.82, E.inQuad);
+      const k = 1 + (Math.pow(2, 10 * zoom) - 1) * 0.019;
+      sa(inner, 'transform', 'translate(960,540) scale(' + k.toFixed(4) + ') translate(-960,-540)');
+      sa(inner, 'opacity', (0.55 + 0.45 * clamp(tw(p, 0.2, 0.36))).toFixed(3));
+      sa(outline, 'opacity', (tw(p, 0.02, 0.14) * (1 - tw(p, 0.2, 0.34)) * 0.8).toFixed(3));
+      sa(outline, 'transform', 'translate(960,540) scale(' + (1 + zoom * 0.5).toFixed(4) + ') translate(-960,-540)');
+      sa(note, 'opacity', (tw(p, 0.04, 0.16) * (1 - tw(p, 0.22, 0.34))).toFixed(3));
+      note.textContent = '字腔里的世界随字形指数冲入 · 最后一帧接管全屏';
+    },
+  };
+}
+
+// ---------- 3. orbit outtake: the title rides the ring, then goes out of focus ----------
+function otOrbitOuttake(s, o) {
+  const D = Math.max(0.001, s.t1 - s.t0);
+  const RX = 640,
+    RY = 180;
+  const ring = svg('ellipse', s.svg, { cx: 960, cy: 540, rx: RX, ry: RY, fill: 'none', stroke: C.accent, 'stroke-width': 5 });
+  const ring2 = svg('ellipse', s.svg, { cx: 960, cy: 540, rx: RX * 0.62, ry: RY * 0.62, fill: 'none', stroke: 'rgba(246,248,254,0.16)', 'stroke-width': 2 });
+  const title = svg('g', s.svg, {});
+  const t1 = svg('text', title, { x: 0, y: 0, 'font-family': 'Archivo', 'font-size': 120, 'font-weight': 800, fill: C.paper, 'text-anchor': 'middle' });
+  t1.textContent = o.title || 'SOLGRID';
+  const t2 = svg('text', title, { x: 0, y: 76, 'font-family': 'JBM', 'font-size': 34, 'font-weight': 500, fill: 'rgba(246,248,254,0.55)', 'text-anchor': 'middle' });
+  t2.textContent = o.sub || 'the effect library';
+  const dot = svg('circle', s.svg, { cx: 0, cy: 0, r: 12, fill: '#F6F8FE' });
+  const note = dText(s.svg, '', 190, 990, { size: 25, weight: 600, fill: 'rgba(246,248,254,0.45)' });
+  return {
+    update(t) {
+      const p = clamp((t - s.t0) / D);
+      const orbit = tw(p, 0.0, 0.52, E.lin);
+      const settle = tw(p, 0.52, 0.72, E.inOutCubic);
+      const leave = tw(p, 0.72, 0.94, E.inCubic);
+      // the title rides the ring and comes to rest at the front
+      const a = lerp(-Math.PI * 1.6, Math.PI * 0.5, orbit);
+      const a2 = lerp(a, Math.PI * 0.5, settle);
+      const x = 960 + Math.cos(a2) * RX;
+      const y = 540 + Math.sin(a2) * RY;
+      const depth = (Math.sin(a2) + 1) / 2;
+      const sc = lerp(0.72, 1, depth);
+      sa(title, 'transform', 'translate(' + x.toFixed(1) + ',' + (y - 60).toFixed(1) + ') scale(' + sc.toFixed(3) + ')');
+      sa(title, 'opacity', ((0.4 + 0.6 * depth) * (1 - leave)).toFixed(3));
+      sa(title, 'style', 'filter: blur(' + (leave * 16).toFixed(1) + 'px)');
+      const da = a2 + Math.PI;
+      sa(dot, 'cx', (960 + Math.cos(da) * RX).toFixed(1));
+      sa(dot, 'cy', (540 + Math.sin(da) * RY).toFixed(1));
+      sa(dot, 'opacity', (1 - leave * 0.8).toFixed(3));
+      sa(ring, 'opacity', (0.95 - leave * 0.55).toFixed(3));
+      sa(note, 'opacity', (tw(p, 0.06, 0.2) * (1 - tw(p, 0.6, 0.74))).toFixed(3));
+      note.textContent = '整行字跟着轨道转 · 末段失焦淡出，把画面交出去';
+    },
+  };
+}
+
+const OUTTAKE = {
+  fractureFlyout: otFractureFlyout,
+  textAsMask: otTextAsMask,
+  orbitOuttake: otOrbitOuttake,
+};
+
+// Outtake: the exit of a film. Three ways to leave the frame - the pieces fly out, the
+// wordform takes the screen, or the line goes out of focus.
+export class Outtake extends Scene {
+  build() {
+    const f = this.f,
+      o = this.o,
+      r = this.root;
+    this.pre = o.pre ?? 0.03;
+    f.ground(this.t0 - this.pre, this.t1, C.bg);
+    this.noGrid = true;
+    this.svg = svg('svg', r, {
+      class: 'full abs',
+      viewBox: '0 0 1920 1080',
+      style: 'overflow:visible',
+    });
+    svg('rect', this.svg, { x: -460, y: -460, width: 2840, height: 2000, fill: C.bg });
+    const fn = OUTTAKE[o.style || 'fractureFlyout'] || OUTTAKE.fractureFlyout;
+    this.d = fn(this, o);
+  }
+  update(t) {
+    this.d.update(t);
+  }
+  cam(t) {
+    return stgCam(this)(t);
   }
 }
